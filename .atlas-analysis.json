@@ -1,0 +1,93 @@
+{
+  "projectType": "saas",
+  "projectName": "ElCoco — DMI Quotation Platform",
+  "projectDescription": "A full-stack Laravel web application that lets DMI clients build and submit service quotations through an interactive SPA builder, and gives administrators a dashboard to manage, reply to, and export those quotes as PDFs.",
+  "theme": "willow",
+  "primaryColor": "#4F46E5",
+  "lightColor": "#818CF8",
+  "darkColor": "#312E81",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "introduction",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/quote-builder",
+              "features/quote-management",
+              "features/pdf-export",
+              "features/admin-dashboard"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/environment",
+              "configuration/quote-blocks",
+              "configuration/email"
+            ]
+          },
+          {
+            "group": "Database",
+            "pages": [
+              "database/schema",
+              "database/migrations"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Public API",
+            "pages": [
+              "api/overview",
+              "api/quote-blocks",
+              "api/quotes"
+            ]
+          },
+          {
+            "group": "Admin API",
+            "pages": [
+              "api/admin/authentication",
+              "api/admin/quotes",
+              "api/admin/quote-blocks"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Interactive drag-and-drop quotation builder SPA at /cotizador",
+    "Block-based pricing system with configurable categories and per-block base prices",
+    "Automatic PDF generation using DomPDF with branded quote layout",
+    "Admin dashboard for viewing, filtering, and managing submitted quotes",
+    "Meeting scheduling and email reply system via Google Meet integration",
+    "Laravel Sanctum-protected API for authenticated admin operations",
+    "Quote status lifecycle management (draft → sent → reviewed)",
+    "Quote duplication and CSV export endpoints"
+  ],
+  "publicApiSurface": [
+    "GET /api/quote-blocks — list all active quote block categories with their blocks",
+    "GET /api/quote-blocks/category/{categoryId} — get blocks for a specific category",
+    "POST /api/quote-blocks/calculate — calculate price for a block configuration",
+    "POST /api/quotes/save-draft — save a quote as a draft",
+    "POST /api/quotes/submit — submit a finalised quote and generate PDF",
+    "POST /api/quotes/generate-pdf — generate and download a PDF for given quote data",
+    "GET /api/v1/quotes/statistics — quote statistics (auth required)",
+    "GET /api/v1/quotes/recent — recent quotes list (auth required)",
+    "POST /api/v1/quotes/{id}/duplicate — duplicate an existing quote (auth required)",
+    "GET /api/v1/quotes/export — export quotes data (auth required)",
+    "GET /api/health — service health check"
+  ]
+}
