@@ -1,0 +1,366 @@
+---
+title: 'Admin Quotes API'
+description: 'Web and API endpoints for managing quotations in the ElCoco DMI admin panel.'
+keywords: ['quotes', 'cotizaciones', 'admin', 'pdf', 'reply', 'sanctum', 'statistics']
+---
+
+Quotation management is split across two layers:
+
+- **Web routes** (`/admin/cotizaciones/*`) — session-authenticated, return HTML views or redirects.
+- **API routes** (`/api/v1/quotes/*`) — Sanctum Bearer token, return JSON.
+
+<Note>
+  All web routes require the `auth` + `verified` middleware. All API routes require a valid Sanctum Bearer token and are throttled at **30 requests per minute**.
+</Note>
+
+---
+
+## Web routes
+
+### List quotes
+
+`GET /admin/cotizaciones`
+
+Returns a paginated HTML view of all quotes, 15 per page, ordered newest first.
+
+<ParamField query="status" type="string">
+  Filter by quote status. Accepted values: `draft`, `sent`, `reviewed`.
+</ParamField>
+
+<ParamField query="q" type="string">
+  Full-text search across `client_name`, `client_email`, and `reference` (case-insensitive `LIKE` match).
+</ParamField>
+
+```bash cURL
+curl --request GET \
+  --url 'https://your-app.test/admin/cotizaciones?status=sent&q=acme' \
+  --header 'Accept: text/html' \
+  --cookie 'laravel_session=<session_cookie>'
+```
+
+<Note>
+  This route returns an HTML view, not JSON. Use it as a browser navigation target, not a data API.
+</Note>
+
+---
+
+### Show quote
+
+`GET /admin/cotizaciones/{quote}`
+
+Loads a single quote with its line items (and their associated blocks) and replies (sorted newest first).
+
+<ParamField path="quote" type="integer" required>
+  The quote's primary key.
+</ParamField>
+
+```bash cURL
+curl --request GET \
+  --url https://your-app.test/admin/cotizaciones/42 \
+  --cookie 'laravel_session=<session_cookie>'
+```
+
+---
+
+### Update quote status
+
+`PATCH /admin/cotizaciones/{quote}/status`
+
+Updates the `status` field of the quote.
+
+<ParamField path="quote" type="integer" required>
+  The quote's primary key.
+</ParamField>
+
+<ParamField body="status" type="string" required>
+  New status value. Accepted: `draft`, `sent`, `reviewed`.
+</ParamField>
+
+```bash cURL
+curl --request PATCH \
+  --url https://your-app.test/admin/cotizaciones/42/status \
+  --header 'Content-Type: application/json' \
+  --header 'X-CSRF-TOKEN: <token>' \
+  --cookie 'laravel_session=<session_cookie>' \
+  --data '{"status": "reviewed"}'
+```
+
+On success the response redirects back to the quote detail page with a success flash message.
+
+---
+
+### Reply to quote (schedule meeting + send email)
+
+`POST /admin/cotizaciones/{quote}/reply`
+
+Schedules a virtual meeting, saves a `QuoteReply` record, generates a PDF of the quote, and emails the client with the PDF attached.
+
+<ParamField path="quote" type="integer" required>
+  The quote's primary key.
+</ParamField>
+
+<ParamField body="meeting_date" type="string" required>
+  The meeting date and time in any format parseable by PHP's `DateTime`. Recommend ISO 8601: `YYYY-MM-DD HH:MM`.
+  This value is stored verbatim in `quote_replies.sent_at`.
+</ParamField>
+
+<Note>
+  The meeting message saved on the `QuoteReply` and included in the email is formatted as:
+  `Cita Virtual en GoogleMeet: DD/MM/YYYY HH:MM`
+</Note>
+
+The handler:
+1. Validates `meeting_date` as a required date.
+2. Creates a `QuoteReply` row with `quote_id`, the formatted `message`, and `sent_at = meeting_date`.
+3. Generates a fresh PDF from the quote's items.
+4. Saves the PDF to `storage/app/public/quotes/{reference}.pdf`.
+5. Dispatches `QuoteReplyMail` to `quote.client_email` with the PDF attached.
+6. Redirects to `admin.quotes.show` with a `success` flash.
+
+```bash cURL
+curl --request POST \
+  --url https://your-app.test/admin/cotizaciones/42/reply \
+  --header 'Content-Type: application/json' \
+  --header 'X-CSRF-TOKEN: <token>' \
+  --cookie 'laravel_session=<session_cookie>' \
+  --data '{"meeting_date": "2026-04-15 10:00"}'
+```
+
+<Warning>
+  This action sends a live email to the client. Confirm the meeting date before submitting.
+</Warning>
+
+---
+
+### Download quote PDF
+
+`GET /admin/cotizaciones/{quote}/pdf`
+
+Generates and streams the PDF for an existing quote as a file download.
+
+<ParamField path="quote" type="integer" required>
+  The quote's primary key.
+</ParamField>
+
+The response sets:
+- `Content-Type: application/pdf`
+- `Content-Disposition: attachment; filename="cotizacion-{reference}.pdf"`
+
+```bash cURL
+curl --request GET \
+  --url https://your-app.test/admin/cotizaciones/42/pdf \
+  --output cotizacion.pdf \
+  --cookie 'laravel_session=<session_cookie>'
+```
+
+---
+
+## API routes (Bearer token)
+
+All routes below are prefixed `/api/v1/` and require `Authorization: Bearer <token>`.
+
+---
+
+### Get statistics
+
+`GET /api/v1/quotes/statistics`
+
+Returns aggregate counts and monetary totals across all quotes in the database.
+
+```bash cURL
+curl --request GET \
+  --url https://your-app.test/api/v1/quotes/statistics \
+  --header 'Authorization: Bearer <your-token>' \
+  --header 'Accept: application/json'
+```
+
+<ResponseField name="total" type="integer">
+  Total number of quotes in the database.
+</ResponseField>
+
+<ResponseField name="today" type="integer">
+  Number of quotes created today (server's local date).
+</ResponseField>
+
+<ResponseField name="total_value" type="number">
+  Sum of the `total` column across all quotes.
+</ResponseField>
+
+<ResponseField name="average_value" type="number">
+  Average of the `total` column across all quotes. `null` when there are no quotes.
+</ResponseField>
+
+```json Response example
+{
+  "total": 148,
+  "today": 3,
+  "total_value": 284750.00,
+  "average_value": 1923.31
+}
+```
+
+---
+
+### Get recent quotes
+
+`GET /api/v1/quotes/recent`
+
+Returns the most recently created quotes, each including their line items.
+
+<ParamField query="limit" type="integer" default="10">
+  Maximum number of quotes to return. No upper bound is enforced by the server.
+</ParamField>
+
+```bash cURL
+curl --request GET \
+  --url 'https://your-app.test/api/v1/quotes/recent?limit=5' \
+  --header 'Authorization: Bearer <your-token>' \
+  --header 'Accept: application/json'
+```
+
+<ResponseField name="success" type="boolean">
+  Always `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="quotes" type="object[]">
+  Array of quote objects, ordered newest first, with related `items` eager-loaded.
+  <Expandable title="quote object fields">
+    <ResponseField name="id" type="integer">Primary key.</ResponseField>
+    <ResponseField name="reference" type="string">Auto-generated reference (e.g. `COT-65F3A1B2C4D5E`).</ResponseField>
+    <ResponseField name="client_name" type="string">Client full name.</ResponseField>
+    <ResponseField name="client_email" type="string">Client email address.</ResponseField>
+    <ResponseField name="client_company" type="string | null">Client company name.</ResponseField>
+    <ResponseField name="client_phone" type="string | null">Client phone number.</ResponseField>
+    <ResponseField name="additional_requirements" type="string | null">Free-text notes from the client.</ResponseField>
+    <ResponseField name="subtotal" type="string">Pre-tax subtotal (decimal:2).</ResponseField>
+    <ResponseField name="tax" type="string">Tax amount (decimal:2).</ResponseField>
+    <ResponseField name="total" type="string">Grand total (decimal:2).</ResponseField>
+    <ResponseField name="total_hours" type="integer">Sum of estimated hours across all items.</ResponseField>
+    <ResponseField name="status" type="string">`draft`, `sent`, or `reviewed`.</ResponseField>
+    <ResponseField name="sent_at" type="string | null">ISO 8601 datetime when the quote was submitted.</ResponseField>
+    <ResponseField name="pdf_path" type="string | null">Relative storage path to the generated PDF file.</ResponseField>
+    <ResponseField name="created_at" type="string">ISO 8601 creation timestamp.</ResponseField>
+    <ResponseField name="updated_at" type="string">ISO 8601 last-update timestamp.</ResponseField>
+    <ResponseField name="items" type="object[]">Eager-loaded line items for this quote.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+```json Response example
+{
+  "success": true,
+  "quotes": [
+    {
+      "id": 42,
+      "reference": "COT-65F3A1B2C4D5E",
+      "client_name": "Acme Corp",
+      "client_email": "contact@acme.com",
+      "client_company": "Acme Corp",
+      "client_phone": "+52 55 1234 5678",
+      "subtotal": "1800.00",
+      "tax": "288.00",
+      "total": "2088.00",
+      "total_hours": 40,
+      "status": "sent",
+      "sent_at": "2026-03-19T14:30:00.000000Z",
+      "pdf_path": "quotes/COT-65F3A1B2C4D5E.pdf",
+      "created_at": "2026-03-19T14:25:00.000000Z",
+      "updated_at": "2026-03-19T14:30:00.000000Z",
+      "items": []
+    }
+  ]
+}
+```
+
+---
+
+### Duplicate quote
+
+`POST /api/v1/quotes/{id}/duplicate`
+
+Creates a full copy of a quote and all its line items. The copy's `reference` is the original reference with `-COPY` appended. All other fields are replicated as-is.
+
+<ParamField path="id" type="integer" required>
+  The primary key of the quote to duplicate.
+</ParamField>
+
+```bash cURL
+curl --request POST \
+  --url https://your-app.test/api/v1/quotes/42/duplicate \
+  --header 'Authorization: Bearer <your-token>' \
+  --header 'Accept: application/json'
+```
+
+<ResponseField name="success" type="boolean">
+  Always `true` on a successful duplication.
+</ResponseField>
+
+<ResponseField name="quote" type="object">
+  The newly created quote object (same fields as the original, with a new `id` and `reference`).
+  <Expandable title="quote object fields">
+    <ResponseField name="id" type="integer">New primary key for the copy.</ResponseField>
+    <ResponseField name="reference" type="string">Original reference with `-COPY` suffix (e.g. `COT-65F3A1B2C4D5E-COPY`).</ResponseField>
+    <ResponseField name="status" type="string">Replicated from original.</ResponseField>
+    <ResponseField name="total" type="string">Replicated from original (decimal:2).</ResponseField>
+  </Expandable>
+</ResponseField>
+
+```json Response example
+{
+  "success": true,
+  "quote": {
+    "id": 99,
+    "reference": "COT-65F3A1B2C4D5E-COPY",
+    "client_name": "Acme Corp",
+    "client_email": "contact@acme.com",
+    "status": "sent",
+    "total": "2088.00",
+    "created_at": "2026-03-19T15:00:00.000000Z"
+  }
+}
+```
+
+---
+
+### Export quotes
+
+`GET /api/v1/quotes/export`
+
+<Warning>
+  This endpoint is not yet implemented. It currently returns a stub response.
+</Warning>
+
+```bash cURL
+curl --request GET \
+  --url https://your-app.test/api/v1/quotes/export \
+  --header 'Authorization: Bearer <your-token>' \
+  --header 'Accept: application/json'
+```
+
+```json Response (stub)
+{
+  "message": "Export functionality pending"
+}
+```
+
+---
+
+## Quote model fields reference
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `id` | integer | Auto-increment primary key |
+| `reference` | string | Auto-generated on creation: `COT-` + uppercased `uniqid()` |
+| `client_name` | string | Required |
+| `client_email` | string | Required |
+| `client_company` | string\|null | Optional |
+| `client_phone` | string\|null | Optional |
+| `additional_requirements` | string\|null | Free-text notes |
+| `data` | array (JSON) | Full raw payload from the quote builder |
+| `cita` | array (JSON) | Appointment data |
+| `subtotal` | decimal:2 | Pre-tax total |
+| `tax` | decimal:2 | Tax amount |
+| `total` | decimal:2 | Grand total |
+| `total_hours` | integer | Aggregate estimated hours |
+| `status` | string | `draft` / `sent` / `reviewed` |
+| `sent_at` | datetime\|null | Populated on submission |
+| `pdf_path` | string\|null | Relative path in `storage/app/public/` |

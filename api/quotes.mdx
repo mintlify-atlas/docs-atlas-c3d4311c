@@ -1,0 +1,362 @@
+---
+title: "Quotes API"
+description: "Save draft quotes, submit quotes for PDF generation and delivery, and download PDFs on demand."
+keywords: ["api", "quotes", "draft", "submit", "pdf", "cotización"]
+---
+
+These endpoints are public — no authentication required. Use them from the quote builder SPA or any external integration.
+
+<Note>
+  All endpoints in this page are rate limited to **60 requests per minute**.
+</Note>
+
+---
+
+## POST /api/quotes/save-draft
+
+Validates and persists a quote with status `draft`. Use this to save progress before the client finalises their selection. A unique reference number is generated automatically in the format `COT-XXXXXX`.
+
+### Request body
+
+<ParamField body="client" type="object" required>
+  Client contact information.
+
+  <Expandable title="client properties">
+    <ParamField body="client.name" type="string" required>
+      Full name of the client. Maximum 255 characters.
+    </ParamField>
+
+    <ParamField body="client.email" type="string" required>
+      Valid email address. Maximum 255 characters.
+    </ParamField>
+
+    <ParamField body="client.company" type="string">
+      Company or organisation name. Optional.
+    </ParamField>
+
+    <ParamField body="client.phone" type="string">
+      Contact phone number. Optional.
+    </ParamField>
+
+    <ParamField body="client.additional_requirements" type="string">
+      Free-text field for any extra requirements the client wants to communicate. Optional.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="blocks" type="object[]" required>
+  Array of selected quote block objects. May be empty for drafts.
+
+  <Expandable title="Block item properties">
+    <ParamField body="blocks[].id" type="integer">
+      ID of the source `QuoteBlock`. Optional — omit for custom line items.
+    </ParamField>
+
+    <ParamField body="blocks[].name" type="string">
+      Display name of the line item.
+    </ParamField>
+
+    <ParamField body="blocks[].description" type="string">
+      Description of the service.
+    </ParamField>
+
+    <ParamField body="blocks[].type" type="string">
+      Block type (e.g., `generic`, `hourly`, `fixed`). Defaults to `generic`.
+    </ParamField>
+
+    <ParamField body="blocks[].quantity" type="integer" default="1">
+      Quantity of units. Defaults to `1`.
+    </ParamField>
+
+    <ParamField body="blocks[].hours" type="integer" default="0">
+      Estimated hours for this item.
+    </ParamField>
+
+    <ParamField body="blocks[].base_price" type="number" default="0">
+      Unit price. Stored as `unit_price` on the `QuoteItem` record.
+    </ParamField>
+
+    <ParamField body="blocks[].total_price" type="number" default="0">
+      Total price for this line item (unit price × quantity).
+    </ParamField>
+
+    <ParamField body="blocks[].config" type="object">
+      Additional block configuration. Stored as `data` on the `QuoteItem` record.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="summary" type="object" required>
+  Quote totals.
+
+  <Expandable title="summary properties">
+    <ParamField body="summary.subtotal" type="number" default="0">
+      Subtotal before tax.
+    </ParamField>
+
+    <ParamField body="summary.tax" type="number" default="0">
+      Tax amount.
+    </ParamField>
+
+    <ParamField body="summary.total" type="number" required>
+      Grand total. Must be a non-negative number.
+    </ParamField>
+
+    <ParamField body="summary.hours" type="number" default="0">
+      Total estimated hours across all blocks.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+### Response
+
+<ResponseField name="success" type="boolean" required>
+  `true` on success.
+</ResponseField>
+
+<ResponseField name="reference" type="string" required>
+  Unique quote reference in the format `COT-XXXXXX`.
+</ResponseField>
+
+<ResponseField name="message" type="string" required>
+  Human-readable confirmation message.
+</ResponseField>
+
+### Example
+
+```bash cURL
+curl --request POST \
+  https://your-domain.com/api/quotes/save-draft \
+  --header "Content-Type: application/json" \
+  --data '{
+    "client": {
+      "name": "Ana García",
+      "email": "ana@example.com",
+      "company": "Acme Corp",
+      "phone": "+1 555 0100"
+    },
+    "blocks": [
+      {
+        "id": 10,
+        "name": "Landing Page",
+        "description": "Single-page marketing site",
+        "type": "fixed",
+        "quantity": 1,
+        "hours": 40,
+        "base_price": 1500.00,
+        "total_price": 1500.00
+      }
+    ],
+    "summary": {
+      "subtotal": 1500.00,
+      "tax": 285.00,
+      "total": 1785.00,
+      "hours": 40
+    }
+  }'
+```
+
+<Tabs>
+  <Tab title="200 — success">
+    ```json
+    {
+      "success": true,
+      "reference": "COT-64A3F2B1C9D",
+      "message": "Cotización guardada como borrador"
+    }
+    ```
+  </Tab>
+  <Tab title="422 — validation error">
+    ```json
+    {
+      "success": false,
+      "errors": {
+        "client.name": ["The client.name field is required."],
+        "client.email": ["The client.email field must be a valid email address."],
+        "summary.total": ["The summary.total field is required."]
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## POST /api/quotes/submit
+
+Validates, persists, and finalises a quote. Sets status to `sent` and records `sent_at`. Generates a PDF and stores it at `storage/app/public/quotes/{reference}.pdf`. Returns a URL to the stored PDF.
+
+<Note>
+  Unlike `save-draft`, the `blocks` array must contain **at least one item**.
+</Note>
+
+### Request body
+
+Same structure as [POST /api/quotes/save-draft](#post-apiquotessave-draft) with one additional constraint:
+
+<ParamField body="blocks" type="object[]" required>
+  Must contain at least one block (`min:1`).
+</ParamField>
+
+### Response
+
+<ResponseField name="success" type="boolean" required>
+  `true` on success.
+</ResponseField>
+
+<ResponseField name="reference" type="string" required>
+  Unique quote reference in the format `COT-XXXXXX`.
+</ResponseField>
+
+<ResponseField name="pdf_url" type="string" required>
+  Public URL to the generated PDF file (served from `storage/`).
+</ResponseField>
+
+<ResponseField name="message" type="string" required>
+  Human-readable confirmation message.
+</ResponseField>
+
+### Example
+
+```bash cURL
+curl --request POST \
+  https://your-domain.com/api/quotes/submit \
+  --header "Content-Type: application/json" \
+  --data '{
+    "client": {
+      "name": "Ana García",
+      "email": "ana@example.com",
+      "company": "Acme Corp",
+      "phone": "+1 555 0100"
+    },
+    "blocks": [
+      {
+        "id": 10,
+        "name": "Landing Page",
+        "description": "Single-page marketing site",
+        "type": "fixed",
+        "quantity": 1,
+        "hours": 40,
+        "base_price": 1500.00,
+        "total_price": 1500.00
+      }
+    ],
+    "summary": {
+      "subtotal": 1500.00,
+      "tax": 285.00,
+      "total": 1785.00,
+      "hours": 40
+    }
+  }'
+```
+
+<Tabs>
+  <Tab title="200 — success">
+    ```json
+    {
+      "success": true,
+      "reference": "COT-64A3F2B1C9D",
+      "pdf_url": "/storage/quotes/COT-64A3F2B1C9D.pdf",
+      "message": "Cotización enviada exitosamente"
+    }
+    ```
+  </Tab>
+  <Tab title="422 — validation error">
+    ```json
+    {
+      "success": false,
+      "errors": {
+        "blocks": ["The blocks field must contain at least 1 items."]
+      }
+    }
+    ```
+  </Tab>
+  <Tab title="500 — server error">
+    ```json
+    {
+      "success": false,
+      "message": "Error al procesar la cotización. Por favor, intenta nuevamente."
+    }
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## POST /api/quotes/generate-pdf
+
+Generates and streams a PDF for the provided quote data. The quote is **not** saved to the database. Use this to preview or download a PDF without creating a quote record.
+
+### Request body
+
+Same structure as [POST /api/quotes/save-draft](#post-apiquotessave-draft).
+
+### Response
+
+Returns the PDF file as a binary download.
+
+| Header | Value |
+|--------|-------|
+| `Content-Type` | `application/pdf` |
+| `Content-Disposition` | `attachment; filename="cotizacion.pdf"` |
+
+<Note>
+  This endpoint returns a file, not JSON. Handle the response as a binary blob in your client.
+</Note>
+
+### Example
+
+```bash cURL
+curl --request POST \
+  https://your-domain.com/api/quotes/generate-pdf \
+  --header "Content-Type: application/json" \
+  --output cotizacion.pdf \
+  --data '{
+    "client": {
+      "name": "Ana García",
+      "email": "ana@example.com"
+    },
+    "blocks": [
+      {
+        "name": "Landing Page",
+        "hours": 40,
+        "base_price": 1500.00,
+        "total_price": 1500.00
+      }
+    ],
+    "summary": {
+      "subtotal": 1500.00,
+      "tax": 285.00,
+      "total": 1785.00
+    }
+  }'
+```
+
+---
+
+## GET /api/health
+
+Health check endpoint for monitoring and uptime checks. No authentication required and not subject to the standard rate limits.
+
+### Response
+
+<ResponseField name="status" type="string" required>
+  Always `"healthy"` when the application is running.
+</ResponseField>
+
+<ResponseField name="timestamp" type="string" required>
+  Current server time in ISO 8601 format.
+</ResponseField>
+
+### Example
+
+```bash cURL
+curl https://your-domain.com/api/health
+```
+
+```json 200 — success
+{
+  "status": "healthy",
+  "timestamp": "2024-01-15T10:30:00.000000Z"
+}
+```

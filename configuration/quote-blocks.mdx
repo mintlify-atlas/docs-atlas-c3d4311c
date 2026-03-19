@@ -1,0 +1,180 @@
+---
+title: "Quote blocks configuration"
+description: "How to structure, manage, and use quote block categories and blocks in the ElCoco DMI builder."
+---
+
+Quote blocks are the reusable service units that clients select in the quote builder at `/cotizador`. Each block belongs to a category, carries a base price and default hours estimate, and can hold an arbitrary list of key-value extras stored in its `config` field.
+
+## Data model
+
+### Categories
+
+Categories group related blocks in the builder's sidebar. A category must exist before blocks can be assigned to it.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | `bigint` | Auto-incremented primary key |
+| `name` | `string` | Unique display name |
+| `description` | `text` | Optional longer description shown in the UI |
+| `order` | `integer` | Sort position (ascending). Auto-assigned on creation |
+| `is_active` | `boolean` | Defaults to `true`. Inactive categories are hidden |
+| `created_at` | `timestamp` | — |
+| `updated_at` | `timestamp` | — |
+
+### Blocks
+
+Each block represents one billable service line. Blocks are nested under a category.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | `bigint` | Auto-incremented primary key |
+| `name` | `string` | Block display name |
+| `description` | `text` | Optional description shown in the builder card |
+| `category_id` | `bigint` (FK) | References `quote_block_categories.id` — cascades on delete |
+| `base_price` | `decimal(10,2)` | Base price for one unit of the block |
+| `default_hours` | `integer` | Estimated hours of work for this block |
+| `config` | `json` | Array of key-value extras (see below) |
+| `formula` | `text` | Reserved for future pricing formula support |
+| `validation_rules` | `json` | Reserved for future input validation |
+| `is_active` | `boolean` | Defaults to `true`. Only active blocks appear in the builder |
+| `order` | `integer` | Sort position within the category (ascending) |
+| `created_at` | `timestamp` | — |
+| `updated_at` | `timestamp` | — |
+
+## The `config` field
+
+The `config` column stores an array of single-key objects. Each entry maps one string key to a string or numeric value.
+
+```json
+[
+  { "revision_rounds": 3 },
+  { "delivery_format": "figma" },
+  { "rush_multiplier": 1.5 }
+]
+```
+
+These extras are created through the admin form's dynamic "extras" input rows and processed by `processConfig()` in `QuoteBlockController` before being stored.
+
+### How `processConfig` works
+
+`processConfig` is a private method on `QuoteBlockController` that converts the raw form input into the structured array stored in `config`.
+
+```php
+private function processConfig(?array $extras): array
+{
+    if (empty($extras)) {
+        return [];
+    }
+
+    $config = [];
+
+    foreach ($extras as $item) {
+        if (empty($item['key']) || !array_key_exists('value', $item)) {
+            continue; // skip incomplete rows
+        }
+
+        $config[] = [
+            $item['key'] => is_numeric($item['value'])
+                ? $item['value'] + 0  // cast to int or float
+                : $item['value'],     // keep as string
+        ];
+    }
+
+    return $config;
+}
+```
+
+Key behaviours:
+
+- Rows with an empty `key` are silently skipped.
+- Numeric values are automatically cast (`"3"` → `3`, `"1.5"` → `1.5`).
+- String values are stored as-is.
+- Passing no extras (or an empty array) returns `[]`, which stores as an empty JSON array.
+
+## Managing blocks via the admin UI
+
+The admin panel for quote blocks is available at `/bloques` (authentication required).
+
+<CardGroup cols={2}>
+  <Card title="Create a category" icon="folder-plus">
+    Submit the **New Category** form on the `/bloques` index page. The `name` field must be unique across all categories. The `order` value is automatically set to `max(order) + 1`.
+  </Card>
+  <Card title="Create a block" icon="plus">
+    Click **New Block** and select a parent category. Fill in the name, base price, default hours, and any extra config rows. The block's `order` is automatically set to `max(order) + 1` within that category.
+  </Card>
+  <Card title="Edit a block" icon="pen">
+    Navigate to `/bloques/{id}/edit`. All fields including extras can be updated. The `order` field is not shown in the edit form — use drag-and-drop reordering instead.
+  </Card>
+  <Card title="Reorder blocks" icon="arrows-up-down">
+    The index page supports drag-and-drop reordering via `POST /bloques/reorder` (JSON body: `{"blocks": [{"id": 1, "order": 0}, ...]}`). Each block's `order` is updated individually.
+  </Card>
+</CardGroup>
+
+## How blocks appear in the builder
+
+The quote builder SPA fetches blocks from `GET /api/quote-blocks`. The controller applies two scopes before returning data:
+
+1. **`active()`** — filters to `is_active = true` on both categories and blocks.
+2. **`ordered()`** — sorts by `order ASC` on both categories and blocks.
+
+```php
+// From QuoteController::builder()
+$categories = QuoteBlockCategory::with([
+    'blocks' => function ($query) {
+        $query->where('is_active', true)->orderBy('order');
+    }
+])->orderBy('order')->get();
+```
+
+Blocks where `is_active = false` are never sent to the client — they are invisible in the builder and cannot be added to quotes.
+
+## Eloquent relationships
+
+```php
+// QuoteBlockCategory
+public function blocks(): HasMany
+{
+    return $this->hasMany(QuoteBlock::class, 'category_id');
+}
+
+// QuoteBlock
+public function category(): BelongsTo
+{
+    return $this->belongsTo(QuoteBlockCategory::class, 'category_id');
+}
+```
+
+## Validation rules on store and update
+
+The `QuoteBlockController` applies the following rules when creating or updating a block:
+
+| Field | Rule |
+|---|---|
+| `name` | Required, string, max 255 characters |
+| `category_id` | Required, must exist in `quote_block_categories` |
+| `base_price` | Required, numeric, min 0 |
+| `default_hours` | Required, integer, min 0 |
+| `description` | Optional |
+| `is_active` | Optional boolean (defaults to `true`) |
+
+For categories:
+
+| Field | Rule |
+|---|---|
+| `name` | Required, string, max 255, unique in `quote_block_categories` |
+| `description` | Optional, max 500 characters |
+
+## Model scopes
+
+Both `QuoteBlock` and `QuoteBlockCategory` define reusable local scopes:
+
+```php
+// Filter to active records
+$query->active();       // WHERE is_active = 1
+
+// Sort by order column
+$query->ordered();      // ORDER BY order ASC
+
+// Filter blocks by category (QuoteBlock only)
+$query->byCategory(3); // WHERE category_id = 3
+```

@@ -1,0 +1,183 @@
+---
+title: "Quote Management"
+description: "How the admin team views, filters, updates, and replies to quotes across the full status lifecycle."
+---
+
+Quote management covers everything that happens after a client submits a quote: reviewing it in the admin panel, moving it through the status lifecycle, and responding with a scheduled meeting and a PDF by email.
+
+## Status lifecycle
+
+Every `Quote` has a `status` column that moves through these values:
+
+<Steps>
+  <Step title="draft">
+    Set when a client calls `POST /api/quotes/save-draft`. The quote is stored but not yet sent to DMI for review. No PDF is generated at this point.
+  </Step>
+  <Step title="sent">
+    Set when a client calls `POST /api/quotes/submit`. The `sent_at` timestamp is recorded and a PDF is generated and stored. The quote is now visible and actionable in the admin list.
+  </Step>
+  <Step title="reviewed">
+    Set by an admin via `PATCH /admin/cotizaciones/{quote}/status`. This signals that the DMI team has reviewed the quote and taken action (for example, after scheduling a meeting).
+  </Step>
+</Steps>
+
+<Info>
+  Status values stored in the database are the lowercase strings `draft`, `sent`, and `reviewed`. Use these exact values when filtering via the `status` query parameter.
+</Info>
+
+## Admin quote list
+
+The quote list is available at `GET /admin/cotizaciones` and requires the `auth` and `verified` middleware. It renders the `admin.quotes.index` view.
+
+### Filtering and search
+
+Two query parameters are accepted:
+
+| Parameter | Behaviour |
+|---|---|
+| `status` | Filters by exact `status` value (`draft`, `sent`, or `reviewed`) |
+| `q` | Full-text search across `client_name`, `client_email`, and `reference` using `LIKE %query%` |
+
+Parameters can be combined. The query string is preserved across paginated pages via `withQueryString()`.
+
+**Example URL**
+
+```
+/admin/cotizaciones?status=sent&q=garcia
+```
+
+### Pagination
+
+Results are paginated at **15 records per page**, ordered by `created_at` descending (newest first). Each row includes the count of associated `QuoteItem` records via `withCount('items')`.
+
+## Quote detail view
+
+`GET /admin/cotizaciones/{quote}` renders `admin.quotes.show` with the quote and its related data eager-loaded:
+
+- `items.block` — each line item with its originating `QuoteBlock`
+- `replies` — all `QuoteReply` records for this quote, ordered by `sent_at` descending
+
+The detail view shows client information, the full list of service blocks selected, financial totals, and the reply history.
+
+## Updating quote status
+
+Send a `PATCH` request to update a quote's status:
+
+```
+PATCH /admin/cotizaciones/{quote}/status
+```
+
+This route is named `admin.quotes.status` and is protected by `auth` + `verified` middleware.
+
+<Warning>
+  There is no server-side enforcement of status transition order. An admin can set any quote to any of the three valid status values directly.
+</Warning>
+
+## Replying and scheduling a meeting
+
+The reply action sends a Google Meet appointment message to the client by email and attaches the quote PDF.
+
+```
+POST /admin/cotizaciones/{quote}/reply
+```
+
+**Required field**
+
+| Field | Type | Validation |
+|---|---|---|
+| `meeting_date` | string | required, valid date |
+
+### What happens on reply
+
+<Steps>
+  <Step title="Format meeting message">
+    The `meeting_date` value is parsed and formatted as `dd/mm/yyyy HH:mm`. The message stored and sent is:
+
+    ```
+    Cita Virtual en GoogleMeet: 25/03/2026 10:00
+    ```
+  </Step>
+  <Step title="Save QuoteReply record">
+    A `QuoteReply` is created with:
+
+    - `quote_id` — the parent quote
+    - `message` — the formatted meeting message
+    - `sent_at` — the exact `meeting_date` value provided in the request
+  </Step>
+  <Step title="Regenerate PDF">
+    The quote PDF is regenerated from the current quote data and written to `storage/app/public/quotes/{reference}.pdf`, overwriting any previously stored version.
+  </Step>
+  <Step title="Send email">
+    `QuoteReplyMail` is dispatched to `client_email` via `Mail::to()`. The email carries the formatted meeting message and the PDF as an attachment.
+  </Step>
+  <Step title="Redirect">
+    On success, the admin is redirected back to the quote detail view (`admin.quotes.show`) with a success flash message.
+  </Step>
+</Steps>
+
+## Data models
+
+<AccordionGroup>
+  <Accordion title="Quote" icon="file-invoice">
+    Key columns relevant to management:
+
+    | Column | Type | Notes |
+    |---|---|---|
+    | `reference` | string | Auto-generated: `COT-` + `strtoupper(uniqid())` |
+    | `client_name` | string | — |
+    | `client_email` | string | — |
+    | `client_company` | string | Nullable |
+    | `client_phone` | string | Nullable |
+    | `additional_requirements` | text | Nullable |
+    | `status` | string | `draft`, `sent`, or `reviewed` |
+    | `sent_at` | datetime | Set on submit |
+    | `subtotal` | decimal(2) | — |
+    | `tax` | decimal(2) | — |
+    | `total` | decimal(2) | — |
+    | `total_hours` | integer | — |
+    | `pdf_path` | string | Relative path under `storage/public/` |
+    | `data` | JSON | Full raw request payload from the builder |
+  </Accordion>
+
+  <Accordion title="QuoteItem" icon="list">
+    One row per selected block, linked to the parent `Quote`:
+
+    | Column | Type | Notes |
+    |---|---|---|
+    | `quote_id` | integer | Foreign key to `quotes` |
+    | `quote_block_id` | integer | Nullable foreign key to `quote_blocks` |
+    | `name` | string | Block name at time of quote |
+    | `description` | text | Nullable |
+    | `type` | string | Block type |
+    | `quantity` | integer | Default `1` |
+    | `hours` | integer | — |
+    | `unit_price` | decimal(2) | — |
+    | `total_price` | decimal(2) | — |
+    | `data` | JSON | Extra config from the block |
+  </Accordion>
+
+  <Accordion title="QuoteReply" icon="reply">
+    Represents one admin reply / meeting schedule action:
+
+    | Column | Type | Notes |
+    |---|---|---|
+    | `quote_id` | integer | Foreign key to `quotes` |
+    | `sent_at` | datetime | The scheduled meeting date/time |
+
+    <Note>
+      The `message` field is formatted by the controller and stored, but `QuoteReply::$fillable` only lists `quote_id` and `sent_at`. Review your migration if you need the `message` column to be queryable independently.
+    </Note>
+  </Accordion>
+</AccordionGroup>
+
+## Route reference
+
+| Method | URI | Name | Description |
+|---|---|---|---|
+| `GET` | `/admin/cotizaciones` | `admin.quotes.index` | Paginated list with filters |
+| `GET` | `/admin/cotizaciones/{quote}` | `admin.quotes.show` | Quote detail |
+| `PATCH` | `/admin/cotizaciones/{quote}/status` | `admin.quotes.status` | Update status |
+| `POST` | `/admin/cotizaciones/{quote}/reply` | `admin.quotes.reply` | Send meeting reply |
+| `GET` | `/admin/cotizaciones/{quote}/pdf` | `admin.quotes.pdf` | Download PDF |
+
+All routes require `auth` + `verified` middleware.

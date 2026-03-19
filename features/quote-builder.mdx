@@ -1,0 +1,219 @@
+---
+title: "Quote Builder"
+description: "The public single-page quotation tool at /cotizador where clients compose a service package, review pricing, and submit their request."
+---
+
+The Quote Builder is an unauthenticated, single-page experience served at `GET /cotizador`. It loads the `quotes.builder` Blade view, which bootstraps the frontend SPA. The page fetches the block catalogue from the API, lets the client assemble a quote interactively, and submits the result — all without requiring a login.
+
+## How it works
+
+<Steps>
+  <Step title="Page load">
+    The browser requests `GET /cotizador`. The server renders `quotes.builder` and passes all active `QuoteBlockCategory` records (ordered by `order`, with their active, ordered `QuoteBlock` children) into the view.
+  </Step>
+  <Step title="Block catalogue fetch">
+    The SPA calls `GET /api/quote-blocks` to retrieve the full block catalogue in JSON. The response shape is:
+
+    ```json
+    {
+      "success": true,
+      "categories": [
+        {
+          "id": 1,
+          "name": "Design",
+          "description": "Visual design services",
+          "expanded": true,
+          "blocks": [
+            {
+              "id": 12,
+              "name": "UI Kit",
+              "description": "Complete component library",
+              "type": "design",
+              "category_id": 1,
+              "base_price": 1500.00,
+              "default_hours": 40,
+              "config": {},
+              "order": 1
+            }
+          ]
+        }
+      ]
+    }
+    ```
+
+    Only blocks where `is_active = true` are included, ordered by the `order` column.
+  </Step>
+  <Step title="Block selection">
+    The client selects blocks from categorised lists. As each block is toggled, the SPA recalculates:
+
+    - **Total price** — sum of `base_price` across selected blocks
+    - **Total hours** — sum of `default_hours` across selected blocks
+    - **Subtotal**, **tax** (16 %), and **grand total**
+
+    All calculations happen in the browser; no round-trips are needed for price updates.
+  </Step>
+  <Step title="Client information form">
+    Before submitting, the client fills in their details. The form collects the following fields:
+
+    | Field | Required | Description |
+    |---|---|---|
+    | `client.name` | Yes | Full name |
+    | `client.email` | Yes | Email address |
+    | `client.company` | No | Company or organisation |
+    | `client.phone` | No | Phone number |
+    | `client.additional_requirements` | No | Free-text notes |
+  </Step>
+  <Step title="Save draft or submit">
+    The client has two actions available:
+
+    - **Save draft** — calls `POST /api/quotes/save-draft`. The quote is stored with `status = draft`. No PDF is generated and no email is sent.
+    - **Submit** — calls `POST /api/quotes/submit`. The quote is stored with `status = sent`, a PDF is generated and stored, and the `sent_at` timestamp is recorded.
+
+    Both actions return the generated `reference` on success.
+  </Step>
+</Steps>
+
+## API endpoints
+
+<AccordionGroup>
+  <Accordion title="GET /api/quote-blocks" icon="layer-group">
+    Returns all active categories and their active, ordered blocks. No authentication required.
+
+    **Response**
+
+    ```json
+    {
+      "success": true,
+      "categories": [ /* ... */ ]
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="POST /api/quotes/save-draft" icon="floppy-disk">
+    Saves the current builder state as a draft. The quote is created with `status = draft`.
+
+    **Required fields**
+
+    | Field | Type | Validation |
+    |---|---|---|
+    | `client.name` | string | required, max 255 |
+    | `client.email` | string | required, valid email |
+    | `blocks` | array | required |
+    | `summary.total` | numeric | required, min 0 |
+
+    **Success response**
+
+    ```json
+    {
+      "success": true,
+      "reference": "COT-63F9A1B2C3D4E",
+      "message": "Cotización guardada como borrador"
+    }
+    ```
+
+    **Validation error response (422)**
+
+    ```json
+    {
+      "success": false,
+      "errors": { "client.email": ["The client.email field must be a valid email address."] }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="POST /api/quotes/submit" icon="paper-plane">
+    Submits the quote. The quote is stored with `status = sent`, a PDF is generated and written to `storage/app/public/quotes/{reference}.pdf`, and `sent_at` is set to the current timestamp.
+
+    **Required fields**
+
+    | Field | Type | Validation |
+    |---|---|---|
+    | `client.name` | string | required, max 255 |
+    | `client.email` | string | required, valid email |
+    | `blocks` | array | required, min 1 item |
+    | `summary.total` | numeric | required |
+
+    **Success response**
+
+    ```json
+    {
+      "success": true,
+      "reference": "COT-63F9A1B2C3D4E",
+      "pdf_url": "/storage/quotes/COT-63F9A1B2C3D4E.pdf",
+      "message": "Cotización enviada exitosamente"
+    }
+    ```
+
+    **Server error response (500)**
+
+    ```json
+    {
+      "success": false,
+      "message": "Error al procesar la cotización. Por favor, intenta nuevamente."
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Request payload structure
+
+Both `save-draft` and `submit` accept the same top-level payload:
+
+```json
+{
+  "client": {
+    "name": "Ana García",
+    "email": "ana@example.com",
+    "company": "Startup S.A.",
+    "phone": "+52 55 1234 5678",
+    "additional_requirements": "Necesito entrega en 3 semanas."
+  },
+  "blocks": [
+    {
+      "id": 12,
+      "name": "UI Kit",
+      "description": "Complete component library",
+      "type": "design",
+      "base_price": 1500.00,
+      "hours": 40,
+      "total_price": 1500.00
+    }
+  ],
+  "summary": {
+    "subtotal": 1500.00,
+    "tax": 240.00,
+    "total": 1740.00,
+    "hours": 40
+  }
+}
+```
+
+## Quote items
+
+After the `Quote` record is created, each entry in the `blocks` array is stored as a `QuoteItem`. The fields persisted are:
+
+| Column | Source field |
+|---|---|
+| `quote_block_id` | `blocks[].id` |
+| `name` | `blocks[].name` |
+| `description` | `blocks[].description` |
+| `type` | `blocks[].type` |
+| `quantity` | `blocks[].quantity` (default `1`) |
+| `hours` | `blocks[].hours` |
+| `unit_price` | `blocks[].base_price` or `blocks[].unit_price` |
+| `total_price` | `blocks[].total_price` or `blocks[].totalPrice` |
+| `data` | `blocks[].data` or `blocks[].config` |
+
+## Quote reference format
+
+References are generated automatically in the `Quote` model's `boot()` method when a record is created:
+
+```php
+$quote->reference = 'COT-' . strtoupper(uniqid());
+```
+
+This produces references such as `COT-63F9A1B2C3D4E`. References are unique per server microsecond and require no database sequence.
+
+<Note>
+  The draft save and final submit flows are identical in terms of the data they accept. The only differences are that `submit` enforces at least one block (`min:1`) and sets `status = sent` with a `sent_at` timestamp and a generated PDF.
+</Note>

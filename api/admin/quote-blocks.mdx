@@ -1,0 +1,461 @@
+---
+title: 'Admin Quote Blocks API'
+description: 'Web and API endpoints for managing quote blocks and categories in the ElCoco DMI admin panel.'
+keywords: ['quote blocks', 'bloques', 'categories', 'admin', 'reorder', 'sanctum']
+---
+
+Quote blocks are the configurable line items that appear in the public quotation builder. Each block belongs to a **category**. Blocks and categories can be managed through web routes (session auth) or API routes (Bearer token).
+
+<Columns cols={2}>
+  <Card title="Web routes" icon="layout-dashboard" href="#web-routes">
+    Session-authenticated form-based endpoints at `/bloques/*`. Return HTML views or redirects.
+  </Card>
+  <Card title="API routes" icon="code" href="#api-routes-bearer-token">
+    Sanctum Bearer token endpoints at `/api/v1/admin/quote-blocks/*`. Return JSON.
+  </Card>
+</Columns>
+
+<Note>
+  Web routes require the `auth` + `verified` middleware. API routes require a valid Sanctum Bearer token and are throttled at **30 requests per minute**.
+</Note>
+
+---
+
+## Web routes
+
+### List blocks
+
+`GET /bloques`
+
+Returns an HTML view listing all categories (ordered by `order`) with their blocks (each category's blocks ordered by `order`).
+
+```bash cURL
+curl --request GET \
+  --url https://your-app.test/bloques \
+  --cookie 'laravel_session=<session_cookie>'
+```
+
+---
+
+### Create block form
+
+`GET /bloques/create`
+
+Returns the HTML form to create a new block. The form is pre-populated with all available categories.
+
+```bash cURL
+curl --request GET \
+  --url https://your-app.test/bloques/create \
+  --cookie 'laravel_session=<session_cookie>'
+```
+
+---
+
+### Store block
+
+`POST /bloques`
+
+Validates and persists a new quote block. The block's `order` is set to `max(order) + 1` within the chosen category. `is_active` defaults to `true` if omitted.
+
+<ParamField body="name" type="string" required>
+  Display name of the block. Maximum 255 characters.
+</ParamField>
+
+<ParamField body="category_id" type="integer" required>
+  ID of an existing row in `quote_block_categories`. Must pass an `exists` check.
+</ParamField>
+
+<ParamField body="base_price" type="number" required>
+  Base price for the block. Must be numeric and `>= 0`.
+</ParamField>
+
+<ParamField body="default_hours" type="integer" required>
+  Default estimated hours. Must be an integer `>= 0`.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Optional free-text description.
+</ParamField>
+
+<ParamField body="is_active" type="boolean" default="true">
+  Whether the block is visible in the public builder. Treated as a boolean checkbox — the server calls `$request->boolean('is_active', true)`.
+</ParamField>
+
+<ParamField body="extras" type="object[]">
+  Key/value pairs stored in the JSON `config` column. Each item must have a `key` and a `value`.
+  Numeric values are cast to numbers; all others remain strings.
+  <Expandable title="extras item shape">
+    <ParamField body="extras[].key" type="string">
+      Configuration key. Items with an empty key are silently ignored.
+    </ParamField>
+    <ParamField body="extras[].value" type="string | number">
+      Configuration value. Numeric strings are automatically coerced to numbers.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+```bash cURL
+curl --request POST \
+  --url https://your-app.test/bloques \
+  --header 'Content-Type: application/json' \
+  --header 'X-CSRF-TOKEN: <token>' \
+  --cookie 'laravel_session=<session_cookie>' \
+  --data '{
+    "name": "Landing Page",
+    "category_id": 3,
+    "base_price": 1200,
+    "default_hours": 24,
+    "description": "Single-page marketing site",
+    "is_active": true,
+    "extras": [
+      {"key": "revision_rounds", "value": "2"},
+      {"key": "cms_included", "value": "false"}
+    ]
+  }'
+```
+
+On success: redirects to `/bloques` with a `success` flash.
+On validation failure: redirects back with errors and input preserved.
+
+---
+
+### Edit block form
+
+`GET /bloques/{bloque}/edit`
+
+Returns the HTML edit form pre-populated with the block's current values.
+
+<ParamField path="bloque" type="integer" required>
+  The block's primary key. Laravel's route model binding uses the `bloque` parameter name.
+</ParamField>
+
+```bash cURL
+curl --request GET \
+  --url https://your-app.test/bloques/7/edit \
+  --cookie 'laravel_session=<session_cookie>'
+```
+
+---
+
+### Update block
+
+`PUT /bloques/{bloque}` or `PATCH /bloques/{bloque}`
+
+Updates an existing block. Applies the same validation rules as store. `order` is **not** updated by this endpoint — use the reorder API route for that.
+
+<ParamField path="bloque" type="integer" required>
+  The block's primary key.
+</ParamField>
+
+<ParamField body="name" type="string" required>
+  Display name. Maximum 255 characters.
+</ParamField>
+
+<ParamField body="category_id" type="integer" required>
+  Must reference a valid `quote_block_categories.id`.
+</ParamField>
+
+<ParamField body="base_price" type="number" required>
+  Must be numeric and `>= 0`.
+</ParamField>
+
+<ParamField body="default_hours" type="integer" required>
+  Must be an integer `>= 0`.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Optional free-text description.
+</ParamField>
+
+<ParamField body="is_active" type="boolean" default="true">
+  Active state.
+</ParamField>
+
+<ParamField body="extras" type="object[]">
+  Replaces the entire `config` JSON column. Same shape as the store endpoint.
+</ParamField>
+
+```bash cURL
+curl --request PUT \
+  --url https://your-app.test/bloques/7 \
+  --header 'Content-Type: application/json' \
+  --header 'X-CSRF-TOKEN: <token>' \
+  --cookie 'laravel_session=<session_cookie>' \
+  --data '{
+    "name": "Landing Page Pro",
+    "category_id": 3,
+    "base_price": 1500,
+    "default_hours": 30,
+    "is_active": true
+  }'
+```
+
+On success: redirects to `/bloques` with a `success` flash.
+On validation failure: redirects back with errors and input preserved.
+
+---
+
+### Delete block
+
+`DELETE /bloques/{bloque}`
+
+Permanently deletes the block.
+
+<ParamField path="bloque" type="integer" required>
+  The block's primary key.
+</ParamField>
+
+<Warning>
+  This is a hard delete. Deleted blocks cannot be recovered via the UI. Historical quote items that reference the block via `quote_block_id` are not deleted but lose their block association.
+</Warning>
+
+```bash cURL
+curl --request DELETE \
+  --url https://your-app.test/bloques/7 \
+  --header 'X-CSRF-TOKEN: <token>' \
+  --cookie 'laravel_session=<session_cookie>'
+```
+
+On success: redirects to `/bloques` with a `success` flash.
+
+---
+
+### Create category
+
+`POST /bloques/categorias`
+
+Creates a new block category. The category's `order` is set to `max(order) + 1` globally. `is_active` is always set to `true` on creation.
+
+<ParamField body="name" type="string" required>
+  Category name. Must be unique across `quote_block_categories.name`. Maximum 255 characters.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Optional description. Maximum 500 characters.
+</ParamField>
+
+<Note>
+  Validation errors for this form are returned under the `category` error bag (not the default bag), so they can be rendered separately from block form errors on the same page.
+</Note>
+
+```bash cURL
+curl --request POST \
+  --url https://your-app.test/bloques/categorias \
+  --header 'Content-Type: application/json' \
+  --header 'X-CSRF-TOKEN: <token>' \
+  --cookie 'laravel_session=<session_cookie>' \
+  --data '{
+    "name": "E-Commerce",
+    "description": "Online store and payment integration modules"
+  }'
+```
+
+On success: redirects to `/bloques` with a `success` flash.
+On validation failure: redirects back with `category` error bag errors and input preserved.
+
+---
+
+## API routes (Bearer token)
+
+All routes are prefixed `/api/v1/admin/` and require `Authorization: Bearer <token>` with the `auth:sanctum` middleware.
+
+---
+
+### List all blocks
+
+`GET /api/v1/admin/quote-blocks`
+
+Returns all quote blocks.
+
+```bash cURL
+curl --request GET \
+  --url https://your-app.test/api/v1/admin/quote-blocks \
+  --header 'Authorization: Bearer <your-token>' \
+  --header 'Accept: application/json'
+```
+
+---
+
+### Create block
+
+`POST /api/v1/admin/quote-blocks`
+
+```bash cURL
+curl --request POST \
+  --url https://your-app.test/api/v1/admin/quote-blocks \
+  --header 'Authorization: Bearer <your-token>' \
+  --header 'Accept: application/json' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "name": "SEO Package",
+    "category_id": 2,
+    "base_price": 800,
+    "default_hours": 16,
+    "is_active": true
+  }'
+```
+
+---
+
+### Get block
+
+`GET /api/v1/admin/quote-blocks/{id}`
+
+<ParamField path="id" type="integer" required>
+  The block's primary key.
+</ParamField>
+
+```bash cURL
+curl --request GET \
+  --url https://your-app.test/api/v1/admin/quote-blocks/7 \
+  --header 'Authorization: Bearer <your-token>' \
+  --header 'Accept: application/json'
+```
+
+<ResponseField name="id" type="integer">Primary key.</ResponseField>
+<ResponseField name="name" type="string">Block display name.</ResponseField>
+<ResponseField name="description" type="string | null">Optional description.</ResponseField>
+<ResponseField name="category_id" type="integer">Foreign key to `quote_block_categories`.</ResponseField>
+<ResponseField name="base_price" type="string">Base price (decimal:2).</ResponseField>
+<ResponseField name="default_hours" type="integer">Estimated hours.</ResponseField>
+<ResponseField name="config" type="array">Array of `{key: value}` configuration pairs.</ResponseField>
+<ResponseField name="is_active" type="boolean">Whether the block is visible in the builder.</ResponseField>
+<ResponseField name="order" type="integer">Display sort order within the category.</ResponseField>
+<ResponseField name="created_at" type="string">ISO 8601 timestamp.</ResponseField>
+<ResponseField name="updated_at" type="string">ISO 8601 timestamp.</ResponseField>
+
+```json Response example
+{
+  "id": 7,
+  "name": "Landing Page",
+  "description": "Single-page marketing site",
+  "category_id": 3,
+  "base_price": "1200.00",
+  "default_hours": 24,
+  "config": [
+    {"revision_rounds": 2},
+    {"cms_included": "false"}
+  ],
+  "is_active": true,
+  "order": 1,
+  "created_at": "2026-03-01T10:00:00.000000Z",
+  "updated_at": "2026-03-15T08:30:00.000000Z"
+}
+```
+
+---
+
+### Update block
+
+`PUT /api/v1/admin/quote-blocks/{id}`
+
+<ParamField path="id" type="integer" required>
+  The block's primary key.
+</ParamField>
+
+```bash cURL
+curl --request PUT \
+  --url https://your-app.test/api/v1/admin/quote-blocks/7 \
+  --header 'Authorization: Bearer <your-token>' \
+  --header 'Accept: application/json' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "name": "Landing Page Pro",
+    "category_id": 3,
+    "base_price": 1500,
+    "default_hours": 30,
+    "is_active": true
+  }'
+```
+
+---
+
+### Delete block
+
+`DELETE /api/v1/admin/quote-blocks/{id}`
+
+<ParamField path="id" type="integer" required>
+  The block's primary key.
+</ParamField>
+
+<Warning>
+  Hard delete. Historical quote items that reference this block via `quote_block_id` lose their block association.
+</Warning>
+
+```bash cURL
+curl --request DELETE \
+  --url https://your-app.test/api/v1/admin/quote-blocks/7 \
+  --header 'Authorization: Bearer <your-token>' \
+  --header 'Accept: application/json'
+```
+
+---
+
+### Reorder blocks
+
+`POST /api/v1/admin/quote-blocks/reorder`
+
+Updates the `order` field for one or more blocks in a single request. Each block in the payload is updated individually via a targeted `UPDATE` query.
+
+<ParamField body="blocks" type="object[]" required>
+  Array of reorder instructions. Every listed block is updated; unlisted blocks are untouched.
+  <Expandable title="item shape" defaultOpen>
+    <ParamField body="blocks[].id" type="integer" required>
+      Must be a valid `quote_blocks.id`.
+    </ParamField>
+    <ParamField body="blocks[].order" type="integer" required>
+      New sort order value for this block.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+```bash cURL
+curl --request POST \
+  --url https://your-app.test/api/v1/admin/quote-blocks/reorder \
+  --header 'Authorization: Bearer <your-token>' \
+  --header 'Accept: application/json' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "blocks": [
+      {"id": 7, "order": 1},
+      {"id": 3, "order": 2},
+      {"id": 12, "order": 3}
+    ]
+  }'
+```
+
+<ResponseField name="success" type="boolean">
+  Always `true` on success.
+</ResponseField>
+
+```json Response
+{"success": true}
+```
+
+---
+
+## QuoteBlock model fields reference
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `id` | integer | Auto-increment primary key |
+| `name` | string | Required, max 255 |
+| `description` | string\|null | Optional |
+| `category_id` | integer | FK → `quote_block_categories.id` |
+| `base_price` | decimal:2 | Min 0 |
+| `default_hours` | integer | Min 0 |
+| `config` | array (JSON) | Stored as `[{key: value}, ...]` |
+| `is_active` | boolean | Filters visible blocks in the builder |
+| `order` | integer | Sort order within category |
+
+## QuoteBlockCategory model fields reference
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `id` | integer | Auto-increment primary key |
+| `name` | string | Required, unique, max 255 |
+| `description` | string\|null | Optional, max 500 |
+| `icon` | string\|null | Display icon identifier |
+| `color` | string\|null | Display color value |
+| `order` | integer | Global sort order |
+| `is_active` | boolean | Always `true` on creation via UI |

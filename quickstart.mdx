@@ -1,80 +1,174 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Get ElCoco running locally and submit your first quote in under ten minutes."
 ---
 
-## Get started in three steps
+## Prerequisites
 
-Get your documentation site running locally and make your first customization.
+Ensure you have the following installed before starting:
 
-### Step 1: Set up your local environment
+| Requirement | Version | Notes |
+|---|---|---|
+| PHP | 8.2+ | Required by `composer.json` |
+| Composer | 2.x | Dependency manager |
+| Node.js | 18 LTS+ | For Vite and Tailwind |
+| npm | 9+ | Bundled with Node.js |
+| SQLite | 3.x | Default DB — no server needed |
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+<Tip>
+  You can swap SQLite for MySQL. See [Environment Configuration](/configuration/environment) for details.
+</Tip>
 
-### Step 2: Deploy your changes
+## Setup
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/AlexanderDamont1/ElCoco.git
+    cd ElCoco
+    ```
+  </Step>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+  <Step title="Run the setup script">
+    The `composer.json` includes a `setup` script that handles everything in one command:
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```bash
+    composer run setup
+    ```
 
-### Step 3: Go live
+    This runs the following in sequence:
+    1. `composer install` — installs PHP dependencies
+    2. Copies `.env.example` to `.env` if it doesn't exist
+    3. `php artisan key:generate` — generates the application encryption key
+    4. `php artisan migrate --force` — runs all database migrations
+    5. `npm install` — installs JavaScript dependencies
+    6. `npm run build` — compiles assets with Vite
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    <Note>
+      After setup, `APP_KEY` in your `.env` will be filled automatically. Do not share this key.
+    </Note>
+  </Step>
 
-## Next steps
+  <Step title="Configure your environment">
+    Open `.env` and adjust the following values for local development:
 
-Now that you have your docs running, explore these key features:
+    ```bash .env
+    APP_NAME=ElCoco
+    APP_ENV=local
+    APP_URL=http://localhost:8000
+
+    # SQLite (default — no extra config needed)
+    DB_CONNECTION=sqlite
+
+    # Mail — log driver writes emails to storage/logs/laravel.log
+    MAIL_MAILER=log
+    MAIL_FROM_ADDRESS="noreply@dmi.local"
+    MAIL_FROM_NAME="DMI"
+    ```
+
+    For MySQL instead of SQLite:
+
+    ```bash .env
+    DB_CONNECTION=mysql
+    DB_HOST=127.0.0.1
+    DB_PORT=3306
+    DB_DATABASE=elcoco
+    DB_USERNAME=root
+    DB_PASSWORD=secret
+    ```
+  </Step>
+
+  <Step title="Link public storage">
+    PDF files are stored in `storage/app/public` and served via the `storage` symlink:
+
+    ```bash
+    php artisan storage:link
+    ```
+  </Step>
+
+  <Step title="Start the development servers">
+    Use the `dev` script to run all services concurrently:
+
+    ```bash
+    composer run dev
+    ```
+
+    This starts four processes in parallel:
+    - **server** — `php artisan serve` on `http://localhost:8000`
+    - **queue** — `php artisan queue:listen --tries=1`
+    - **logs** — `php artisan pail --timeout=0`
+    - **vite** — `npm run dev` (hot module reload)
+  </Step>
+
+  <Step title="Submit your first quote">
+    1. Open `http://localhost:8000/cotizador` in your browser
+    2. Browse the service categories on the left panel
+    3. Click any block to add it to your quote — prices and hours update instantly
+    4. Fill in the **Client Information** form (name and email are required)
+    5. Click **Submit Quote**
+
+    After submission you'll see a reference number like `COT-67F1A2B3C4D5E`. The quote is saved to the `quotes` table with status `sent` and a PDF is written to `storage/app/public/quotes/`.
+  </Step>
+
+  <Step title="Access the admin panel">
+    The admin area requires an authenticated user. Create one with Artisan Tinker:
+
+    ```bash
+    php artisan tinker
+    ```
+
+    ```php
+    \App\Models\User::create([
+        'name' => 'Admin',
+        'email' => 'admin@dmi.local',
+        'password' => bcrypt('password'),
+        'email_verified_at' => now(),
+    ]);
+    exit
+    ```
+
+    Then log in at `http://localhost:8000/login` and navigate to:
+
+    - **Dashboard** — `http://localhost:8000/dashboard`
+    - **Quotes** — `http://localhost:8000/admin/cotizaciones`
+    - **Blocks** — `http://localhost:8000/bloques`
+  </Step>
+</Steps>
+
+## Verify the API
+
+Confirm the API is responding:
+
+```bash
+# Health check
+curl http://localhost:8000/api/health
+
+# List quote block categories
+curl http://localhost:8000/api/quote-blocks
+```
+
+Expected health response:
+
+```json
+{
+  "status": "healthy",
+  "timestamp": "2024-03-15T10:00:00.000000Z"
+}
+```
+
+## What's next
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Quote Builder" icon="wand-magic-sparkles" href="/features/quote-builder">
+    Understand how the client-facing SPA works in detail.
+  </Card>
+  <Card title="Quote Blocks" icon="cubes" href="/configuration/quote-blocks">
+    Configure the service blocks that clients can select.
+  </Card>
+  <Card title="PDF Export" icon="file-pdf" href="/features/pdf-export">
+    Customise the branded quote PDF template.
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/overview">
+    Explore all available REST endpoints.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

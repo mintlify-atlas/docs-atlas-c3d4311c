@@ -1,0 +1,79 @@
+---
+title: "Introduction"
+description: "ElCoco is the quotation platform powering DMI's client-facing service builder and back-office administration."
+---
+
+## What is ElCoco?
+
+ElCoco is a full-stack Laravel 12 web application built for **Desarrollo DMI**. It gives potential clients an interactive, no-login-required quotation builder where they compose a service package from pre-configured blocks, review a cost breakdown, and submit the quote — all in a single-page experience.
+
+On the back-office side, the DMI team receives every submission in a protected admin dashboard, can update quote statuses, schedule Google Meet appointments, reply by email with a PDF attachment, and track overall pipeline statistics.
+
+## Key capabilities
+
+<CardGroup cols={2}>
+  <Card title="Quote Builder SPA" icon="wand-magic-sparkles" href="/features/quote-builder">
+    Clients build quotes at `/cotizador` by selecting categorised service blocks. Prices and hours update in real time.
+  </Card>
+  <Card title="PDF Generation" icon="file-pdf" href="/features/pdf-export">
+    Every submitted quote is rendered to a branded A4 PDF via DomPDF and stored in public storage.
+  </Card>
+  <Card title="Admin Dashboard" icon="gauge" href="/features/admin-dashboard">
+    Protected area for the DMI team to view, filter, and manage all incoming quotes.
+  </Card>
+  <Card title="Quote Management" icon="list-check" href="/features/quote-management">
+    Full status lifecycle — draft → sent → reviewed — with reply and meeting scheduling.
+  </Card>
+  <Card title="Block Configuration" icon="cubes" href="/configuration/quote-blocks">
+    Admins manage quote block categories and individual blocks with prices and hours.
+  </Card>
+  <Card title="REST API" icon="code" href="/api/overview">
+    Public and Sanctum-protected endpoints for the SPA and potential integrations.
+  </Card>
+</CardGroup>
+
+## Technology stack
+
+| Layer | Technology |
+|---|---|
+| Framework | Laravel 12 (PHP 8.2+) |
+| Frontend templating | Blade + Tailwind CSS |
+| Build tooling | Vite |
+| Authentication | Laravel Breeze + Sanctum |
+| PDF rendering | barryvdh/laravel-dompdf |
+| HTTP client | Guzzle |
+| Database | MySQL / SQLite |
+| Queue | Laravel Queue (database driver) |
+
+## Architecture overview
+
+```
+┌─────────────────────────────────────────────────┐
+│  Public (unauthenticated)                        │
+│                                                  │
+│  GET  /cotizador        →  Quote Builder SPA     │
+│  POST /api/quotes/*     →  Submit / Draft / PDF  │
+│  GET  /api/quote-blocks →  Block catalogue       │
+└──────────────────┬──────────────────────────────┘
+                   │ submits quote
+┌──────────────────▼──────────────────────────────┐
+│  Admin (auth + verified)                         │
+│                                                  │
+│  GET  /dashboard                                 │
+│  GET  /admin/cotizaciones                        │
+│  PATCH /admin/cotizaciones/{quote}/status        │
+│  POST  /admin/cotizaciones/{quote}/reply         │
+│  GET  /bloques  (block management)               │
+└──────────────────────────────────────────────────┘
+```
+
+## Getting started
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Deploy ElCoco locally in under five minutes.
+  </Card>
+  <Card title="API Reference" icon="terminal" href="/api/overview">
+    Explore the full API surface available to the SPA and integrations.
+  </Card>
+</CardGroup>

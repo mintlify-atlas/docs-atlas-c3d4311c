@@ -1,0 +1,198 @@
+---
+title: "Admin Dashboard"
+description: "The protected back-office area for the DMI team, covering the dashboard overview, quote list, and block management."
+---
+
+The admin area is a set of server-rendered Blade views protected by Laravel's built-in `auth` and `verified` middleware. Only authenticated users with a verified email address can access these routes.
+
+## Access control
+
+All admin routes are wrapped in the following middleware group defined in `routes/web.php`:
+
+```php
+Route::middleware(['auth', 'verified'])->group(function () {
+    // dashboard, quotes, blocks, profile
+});
+```
+
+Attempting to access any admin URL without a valid session redirects to the login page. Attempting to access with an unverified email redirects to the email verification notice.
+
+## Dashboard overview
+
+`GET /dashboard` is handled by `DashboardController@index` and renders `dashboard.blade.php`. The dashboard is the landing page after login.
+
+### Statistics API
+
+The dashboard can query real-time pipeline stats from the Sanctum-protected API:
+
+| Endpoint | Method | Description |
+|---|---|---|
+| `/api/v1/quotes/statistics` | `GET` | Total count, today's count, total pipeline value, average quote value |
+| `/api/v1/quotes/recent` | `GET` | Most recent quotes with their items |
+
+These endpoints require a valid Sanctum token (`auth:sanctum` middleware).
+
+**Statistics response**
+
+```json
+{
+  "total": 142,
+  "today": 3,
+  "total_value": 487500.00,
+  "average_value": 3433.10
+}
+```
+
+**Recent quotes request**
+
+```
+GET /api/v1/quotes/recent?limit=10
+```
+
+The `limit` parameter is optional and defaults to `10`.
+
+**Recent quotes response**
+
+```json
+{
+  "success": true,
+  "quotes": [
+    {
+      "id": 88,
+      "reference": "COT-63F9A1B2C3D4E",
+      "client_name": "Ana García",
+      "status": "sent",
+      "total": "3480.00",
+      "items": [ /* ... */ ]
+    }
+  ]
+}
+```
+
+## Quote list
+
+`GET /admin/cotizaciones` renders `admin.quotes.index`. It supports filtering and search via query parameters.
+
+<CardGroup cols={2}>
+  <Card title="Filter by status" icon="filter">
+    Append `?status=draft`, `?status=sent`, or `?status=reviewed` to narrow the list to a single status.
+  </Card>
+  <Card title="Search" icon="magnifying-glass">
+    Append `?q=text` to search across `client_name`, `client_email`, and `reference` using a `LIKE` query.
+  </Card>
+  <Card title="Pagination" icon="table-list">
+    Results are paginated at 15 records per page, ordered by `created_at` descending. The query string is preserved across pages.
+  </Card>
+  <Card title="Item count" icon="hashtag">
+    Each row includes the number of line items on the quote via `withCount('items')`.
+  </Card>
+</CardGroup>
+
+### Combining filters
+
+```
+/admin/cotizaciones?status=sent&q=startup
+```
+
+Both parameters are applied together: the query first filters by status, then applies the search across the remaining results.
+
+## Quote detail
+
+`GET /admin/cotizaciones/{quote}` renders `admin.quotes.show`. The controller eager-loads:
+
+- `items.block` — each `QuoteItem` with its originating `QuoteBlock`
+- `replies` — all `QuoteReply` records ordered by `sent_at` descending
+
+From the detail view, admins can:
+
+- Update the quote status via `PATCH /admin/cotizaciones/{quote}/status`
+- Schedule a meeting and send an email reply via `POST /admin/cotizaciones/{quote}/reply`
+- Download the quote PDF via `GET /admin/cotizaciones/{quote}/pdf`
+
+See [Quote Management](/features/quote-management) for the full reply and status update flows.
+
+## Block management
+
+Service blocks and their categories are managed at `GET /bloques`, which renders `bloques.index`. Block management is a standard Laravel resource controller (`QuoteBlockController`) registered as:
+
+```php
+Route::resource('bloques', QuoteBlockController::class);
+```
+
+<Tabs>
+  <Tab title="Blocks">
+    Admins can create, edit, and delete individual blocks. Each block belongs to a category.
+
+    | Field | Type | Required | Notes |
+    |---|---|---|---|
+    | `name` | string | Yes | Max 255 chars |
+    | `description` | text | No | — |
+    | `category_id` | integer | Yes | Must exist in `quote_block_categories` |
+    | `base_price` | numeric | Yes | Min 0 |
+    | `default_hours` | integer | Yes | Min 0 |
+    | `is_active` | boolean | No | Defaults to `true` |
+    | `config` (extras) | array | No | Key-value pairs stored as JSON |
+
+    New blocks are automatically assigned an `order` value of `max(order) + 1` within their category.
+
+    Blocks can be reordered via `POST /bloques/reorder` (handled by `QuoteBlockController::reorder()`), which accepts:
+
+    ```json
+    {
+      "blocks": [
+        { "id": 12, "order": 1 },
+        { "id": 7,  "order": 2 }
+      ]
+    }
+    ```
+  </Tab>
+  <Tab title="Categories">
+    Categories group related blocks in the public builder. A new category is created via:
+
+    ```
+    POST /bloques/categorias
+    ```
+
+    This route is named `bloques.categorias.store`.
+
+    | Field | Validation |
+    |---|---|
+    | `name` | Required, unique in `quote_block_categories`, max 255 |
+    | `description` | Optional, max 500 |
+
+    New categories are automatically assigned `order = max(order) + 1` and `is_active = true`.
+
+    Categories expose the same `active()` and `ordered()` query scopes used by the builder API.
+  </Tab>
+</Tabs>
+
+## Views reference
+
+| View path | Route |
+|---|---|
+| `dashboard.blade.php` | `GET /dashboard` |
+| `admin/quotes/index.blade.php` | `GET /admin/cotizaciones` |
+| `admin/quotes/show.blade.php` | `GET /admin/cotizaciones/{quote}` |
+| `bloques/index.blade.php` | `GET /bloques` |
+| `bloques/create.blade.php` | `GET /bloques/create` |
+| `bloques/edit.blade.php` | `GET /bloques/{bloque}/edit` |
+
+## Admin route reference
+
+| Method | URI | Middleware | Description |
+|---|---|---|---|
+| `GET` | `/dashboard` | `auth`, `verified` | Dashboard home |
+| `GET` | `/admin/cotizaciones` | `auth`, `verified` | Quote list |
+| `GET` | `/admin/cotizaciones/{quote}` | `auth`, `verified` | Quote detail |
+| `PATCH` | `/admin/cotizaciones/{quote}/status` | `auth`, `verified` | Update status |
+| `POST` | `/admin/cotizaciones/{quote}/reply` | `auth`, `verified` | Send reply/meeting |
+| `GET` | `/admin/cotizaciones/{quote}/pdf` | `auth`, `verified` | Download PDF |
+| `GET` | `/bloques` | `auth`, `verified` | Block list |
+| `GET` | `/bloques/create` | `auth`, `verified` | New block form |
+| `POST` | `/bloques` | `auth`, `verified` | Store new block |
+| `GET` | `/bloques/{bloque}/edit` | `auth`, `verified` | Edit block form |
+| `PUT`/`PATCH` | `/bloques/{bloque}` | `auth`, `verified` | Update block |
+| `DELETE` | `/bloques/{bloque}` | `auth`, `verified` | Delete block |
+| `POST` | `/bloques/categorias` | `auth`, `verified` | Store new category |
+| `GET` | `/api/v1/quotes/statistics` | `auth:sanctum` | Pipeline stats |
+| `GET` | `/api/v1/quotes/recent` | `auth:sanctum` | Recent quotes |

@@ -1,0 +1,149 @@
+---
+title: "API Overview"
+description: "Base URL, authentication, rate limits, and a full endpoint reference for the ElCoco DMI Quotation Platform API."
+keywords: ["api", "overview", "authentication", "sanctum", "rate limiting", "endpoints"]
+---
+
+## Base URL
+
+All API requests are made to:
+
+```
+https://your-domain.com
+```
+
+All responses are JSON with a top-level `success` boolean field unless otherwise noted (e.g., PDF downloads).
+
+---
+
+## API groups
+
+The platform exposes two API groups with different authentication requirements and rate limits.
+
+### Public API
+
+No authentication required. Rate limited to **60 requests per minute**. These endpoints power the public quote builder SPA and allow anonymous users to browse service blocks and submit quotes.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/quote-blocks` | All active categories and their blocks |
+| `GET` | `/api/quote-blocks/category/{categoryId}` | Blocks for a specific category |
+| `POST` | `/api/quote-blocks/calculate` | Calculate price for a block configuration |
+| `POST` | `/api/quotes/save-draft` | Save a quote as a draft |
+| `POST` | `/api/quotes/submit` | Submit a quote and generate a PDF |
+| `POST` | `/api/quotes/generate-pdf` | Generate and download a PDF for arbitrary quote data |
+| `GET` | `/api/health` | Health check |
+
+### Protected API
+
+Requires authentication via Laravel Sanctum. Rate limited to **30 requests per minute**. These endpoints are intended for admin dashboards and integrations.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/quotes/statistics` | Aggregate quote statistics |
+| `GET` | `/api/quotes/recent` | Recent quotes with items |
+| `POST` | `/api/quotes/{id}/duplicate` | Duplicate an existing quote |
+| `GET` | `/api/quotes/export` | Export quotes (pending implementation) |
+| `GET` | `/api/admin/quote-blocks` | List all quote blocks (admin) |
+| `POST` | `/api/admin/quote-blocks` | Create a quote block (admin) |
+| `GET` | `/api/admin/quote-blocks/{id}` | Get a single quote block (admin) |
+| `PUT` | `/api/admin/quote-blocks/{id}` | Update a quote block (admin) |
+| `DELETE` | `/api/admin/quote-blocks/{id}` | Delete a quote block (admin) |
+| `POST` | `/api/admin/quote-blocks/reorder` | Reorder quote blocks (admin) |
+
+---
+
+## Authentication
+
+The protected API uses [Laravel Sanctum](https://laravel.com/docs/sanctum) and supports two authentication strategies.
+
+### Bearer token
+
+Include a Sanctum personal access token in the `Authorization` header:
+
+```bash
+curl https://your-domain.com/api/quotes/statistics \
+  --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+### SPA cookie-based (CSRF)
+
+For browser-based SPAs on the same domain, use cookie authentication. First, fetch the CSRF cookie, then include the `X-XSRF-TOKEN` header on subsequent requests.
+
+<Steps>
+  <Step title="Fetch the CSRF cookie">
+    ```bash
+    curl --cookie-jar cookies.txt \
+      https://your-domain.com/sanctum/csrf-cookie
+    ```
+  </Step>
+  <Step title="Authenticate">
+    Log in via the standard web auth flow. The session cookie is set automatically.
+  </Step>
+  <Step title="Make authenticated API requests">
+    Include the `X-XSRF-TOKEN` header extracted from the cookie jar on all subsequent requests.
+  </Step>
+</Steps>
+
+<Note>
+  The CSRF setup endpoint is `GET /sanctum/csrf-cookie`. It sets an `XSRF-TOKEN` cookie that must be reflected as an `X-XSRF-TOKEN` request header.
+</Note>
+
+---
+
+## Rate limiting
+
+| API group | Limit |
+|-----------|-------|
+| Public API | 60 requests / minute |
+| Protected API | 30 requests / minute |
+
+When a limit is exceeded the server returns `429 Too Many Requests`.
+
+---
+
+## Response format
+
+All JSON responses include a `success` field:
+
+```json
+{
+  "success": true,
+  "...": "..."
+}
+```
+
+Validation errors return HTTP `422` with an `errors` object:
+
+```json
+{
+  "success": false,
+  "errors": {
+    "client.email": ["The client.email field is required."]
+  }
+}
+```
+
+Server errors return HTTP `500`:
+
+```json
+{
+  "success": false,
+  "message": "Error al procesar la cotización. Por favor, intenta nuevamente."
+}
+```
+
+---
+
+## Health check
+
+```bash
+curl https://your-domain.com/api/health
+```
+
+```json
+{
+  "status": "healthy",
+  "timestamp": "2024-01-15T10:30:00.000000Z"
+}
+```
