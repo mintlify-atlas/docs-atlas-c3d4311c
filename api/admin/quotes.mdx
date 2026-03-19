@@ -24,7 +24,7 @@ Quotation management is split across two layers:
 Returns a paginated HTML view of all quotes, 15 per page, ordered newest first.
 
 <ParamField query="status" type="string">
-  Filter by quote status. Accepted values: `draft`, `sent`, `reviewed`.
+  Filter by quote status. Accepted values: `draft`, `sent`, `accepted`, `rejected`, `expired`.
 </ParamField>
 
 <ParamField query="q" type="string">
@@ -73,7 +73,7 @@ Updates the `status` field of the quote.
 </ParamField>
 
 <ParamField body="status" type="string" required>
-  New status value. Accepted: `draft`, `sent`, `reviewed`.
+  New status value. Accepted: `draft`, `sent`, `accepted`, `rejected`, `expired`.
 </ParamField>
 
 ```bash cURL
@@ -165,7 +165,7 @@ All routes below are prefixed `/api/v1/` and require `Authorization: Bearer <tok
 
 `GET /api/v1/quotes/statistics`
 
-Returns aggregate counts and monetary totals across all quotes in the database.
+Returns aggregate counts and monetary totals across all quotes. Results are cached for one hour per calendar month.
 
 ```bash cURL
 curl --request GET \
@@ -175,11 +175,27 @@ curl --request GET \
 ```
 
 <ResponseField name="total" type="integer">
-  Total number of quotes in the database.
+  Total number of quotes in the database across all time.
+</ResponseField>
+
+<ResponseField name="sent" type="integer">
+  Number of quotes with status `sent`.
+</ResponseField>
+
+<ResponseField name="accepted" type="integer">
+  Number of quotes with status `accepted`.
 </ResponseField>
 
 <ResponseField name="today" type="integer">
   Number of quotes created today (server's local date).
+</ResponseField>
+
+<ResponseField name="this_month" type="integer">
+  Number of quotes created since the start of the current calendar month.
+</ResponseField>
+
+<ResponseField name="this_year" type="integer">
+  Number of quotes created since the start of the current year.
 </ResponseField>
 
 <ResponseField name="total_value" type="number">
@@ -187,15 +203,31 @@ curl --request GET \
 </ResponseField>
 
 <ResponseField name="average_value" type="number">
-  Average of the `total` column across all quotes. `null` when there are no quotes.
+  Average of the `total` column across all quotes. `0` when there are no quotes.
+</ResponseField>
+
+<ResponseField name="top_clients" type="object[]">
+  Top 5 clients by quote count, each with `client_email`, `client_name`, `count`, and `total`.
 </ResponseField>
 
 ```json Response example
 {
   "total": 148,
+  "sent": 120,
+  "accepted": 42,
   "today": 3,
+  "this_month": 18,
+  "this_year": 96,
   "total_value": 284750.00,
-  "average_value": 1923.31
+  "average_value": 1923.31,
+  "top_clients": [
+    {
+      "client_email": "acme@example.com",
+      "client_name": "Acme Corp",
+      "count": 8,
+      "total": 24800.00
+    }
+  ]
 }
 ```
 
@@ -277,7 +309,7 @@ curl --request GET \
 
 `POST /api/v1/quotes/{id}/duplicate`
 
-Creates a full copy of a quote and all its line items. The copy's `reference` is the original reference with `-COPY` appended. All other fields are replicated as-is.
+Creates a copy of a quote. The duplicate gets a fresh auto-generated `reference`, its status is reset to `draft`, and `sent_at` and `pdf_path` are cleared. No line items are copied in the current implementation — the top-level quote fields are replicated.
 
 <ParamField path="id" type="integer" required>
   The primary key of the quote to duplicate.
@@ -294,51 +326,66 @@ curl --request POST \
   Always `true` on a successful duplication.
 </ResponseField>
 
-<ResponseField name="quote" type="object">
-  The newly created quote object (same fields as the original, with a new `id` and `reference`).
-  <Expandable title="quote object fields">
-    <ResponseField name="id" type="integer">New primary key for the copy.</ResponseField>
-    <ResponseField name="reference" type="string">Original reference with `-COPY` suffix (e.g. `COT-65F3A1B2C4D5E-COPY`).</ResponseField>
-    <ResponseField name="status" type="string">Replicated from original.</ResponseField>
-    <ResponseField name="total" type="string">Replicated from original (decimal:2).</ResponseField>
-  </Expandable>
+<ResponseField name="reference" type="string">
+  Auto-generated reference for the duplicated quote (e.g. `COT-67A1B2C3D4E5F`).
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Confirmation message: `"Cotización duplicada exitosamente"`.
 </ResponseField>
 
 ```json Response example
 {
   "success": true,
-  "quote": {
-    "id": 99,
-    "reference": "COT-65F3A1B2C4D5E-COPY",
-    "client_name": "Acme Corp",
-    "client_email": "contact@acme.com",
-    "status": "sent",
-    "total": "2088.00",
-    "created_at": "2026-03-19T15:00:00.000000Z"
-  }
+  "reference": "COT-67A1B2C3D4E5F",
+  "message": "Cotización duplicada exitosamente"
 }
 ```
 
 ---
 
-### Export quotes
+### Export quotes to CSV
 
 `GET /api/v1/quotes/export`
 
-<Warning>
-  This endpoint is not yet implemented. It currently returns a stub response.
-</Warning>
+Exports quotes to a CSV file. Supports optional date range and status filters. Results are ordered newest first.
+
+<ParamField query="start_date" type="string">
+  Filter to quotes created on or after this date. Format: `YYYY-MM-DD`.
+</ParamField>
+
+<ParamField query="end_date" type="string">
+  Filter to quotes created on or before this date. Must be `>= start_date`. Format: `YYYY-MM-DD`.
+</ParamField>
+
+<ParamField query="status" type="string">
+  Filter by quote status. Accepted: `draft`, `sent`, `accepted`, `rejected`, `expired`.
+</ParamField>
+
+The response is a CSV file download with the following columns:
+
+`Referencia, Cliente, Email, Empresa, Total, IVA, Subtotal, Horas, Estado, Fecha`
 
 ```bash cURL
 curl --request GET \
-  --url https://your-app.test/api/v1/quotes/export \
+  --url 'https://your-app.test/api/v1/quotes/export?status=sent&start_date=2026-01-01' \
   --header 'Authorization: Bearer <your-token>' \
-  --header 'Accept: application/json'
+  --output quotes_export.csv
 ```
 
-```json Response (stub)
+The response sets:
+- `Content-Type: text/csv`
+- `Content-Disposition: attachment; filename="quotes_export_{YYYY-MM-DD_HH-MM-SS}.csv"`
+
+On validation failure returns HTTP `422`:
+
+```json
 {
-  "message": "Export functionality pending"
+  "success": false,
+  "errors": {
+    "end_date": ["The end date field must be a date after or equal to start date."],
+    "status": ["The selected status is invalid."]
+  }
 }
 ```
 
@@ -361,6 +408,6 @@ curl --request GET \
 | `tax` | decimal:2 | Tax amount |
 | `total` | decimal:2 | Grand total |
 | `total_hours` | integer | Aggregate estimated hours |
-| `status` | string | `draft` / `sent` / `reviewed` |
+| `status` | string | `draft` / `sent` / `accepted` / `rejected` / `expired` |
 | `sent_at` | datetime\|null | Populated on submission |
 | `pdf_path` | string\|null | Relative path in `storage/app/public/` |

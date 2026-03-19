@@ -16,13 +16,13 @@ Every `Quote` has a `status` column that moves through these values:
   <Step title="sent">
     Set when a client calls `POST /api/quotes/submit`. The `sent_at` timestamp is recorded and a PDF is generated and stored. The quote is now visible and actionable in the admin list.
   </Step>
-  <Step title="reviewed">
-    Set by an admin via `PATCH /admin/cotizaciones/{quote}/status`. This signals that the DMI team has reviewed the quote and taken action (for example, after scheduling a meeting).
+  <Step title="accepted / rejected / expired">
+    Set by an admin via `PATCH /admin/cotizaciones/{quote}/status`. These terminal states signal the final outcome of the quote.
   </Step>
 </Steps>
 
 <Info>
-  Status values stored in the database are the lowercase strings `draft`, `sent`, and `reviewed`. Use these exact values when filtering via the `status` query parameter.
+  Valid status values stored in the database are: `draft`, `sent`, `accepted`, `rejected`, `expired`. Use these exact strings when filtering via the `status` query parameter or setting status via PATCH.
 </Info>
 
 ## Admin quote list
@@ -35,7 +35,7 @@ Two query parameters are accepted:
 
 | Parameter | Behaviour |
 |---|---|
-| `status` | Filters by exact `status` value (`draft`, `sent`, or `reviewed`) |
+| `status` | Filters by exact `status` value (`draft`, `sent`, `accepted`, `rejected`, or `expired`) |
 | `q` | Full-text search across `client_name`, `client_email`, and `reference` using `LIKE %query%` |
 
 Parameters can be combined. The query string is preserved across paginated pages via `withQueryString()`.
@@ -70,7 +70,7 @@ PATCH /admin/cotizaciones/{quote}/status
 This route is named `admin.quotes.status` and is protected by `auth` + `verified` middleware.
 
 <Warning>
-  There is no server-side enforcement of status transition order. An admin can set any quote to any of the three valid status values directly.
+  There is no server-side enforcement of status transition order. An admin can set any quote to any of the five valid status values directly.
 </Warning>
 
 ## Replying and scheduling a meeting
@@ -129,7 +129,7 @@ POST /admin/cotizaciones/{quote}/reply
     | `client_company` | string | Nullable |
     | `client_phone` | string | Nullable |
     | `additional_requirements` | text | Nullable |
-    | `status` | string | `draft`, `sent`, or `reviewed` |
+    | `status` | string | `draft`, `sent`, `accepted`, `rejected`, or `expired` |
     | `sent_at` | datetime | Set on submit |
     | `subtotal` | decimal(2) | — |
     | `tax` | decimal(2) | — |
@@ -145,7 +145,7 @@ POST /admin/cotizaciones/{quote}/reply
     | Column | Type | Notes |
     |---|---|---|
     | `quote_id` | integer | Foreign key to `quotes` |
-    | `quote_block_id` | integer | Nullable foreign key to `quote_blocks` |
+    | `quote_block_id` | integer | Foreign key to `quote_blocks` (not nullable per migration) |
     | `name` | string | Block name at time of quote |
     | `description` | text | Nullable |
     | `type` | string | Block type |

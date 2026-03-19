@@ -16,6 +16,8 @@ Categories group related blocks in the builder's sidebar. A category must exist 
 | `id` | `bigint` | Auto-incremented primary key |
 | `name` | `string` | Unique display name |
 | `description` | `text` | Optional longer description shown in the UI |
+| `icon` | `string` | Optional icon identifier displayed in the builder sidebar |
+| `color` | `string` | Optional colour (hex or CSS class) used to distinguish the category in the UI |
 | `order` | `integer` | Sort position (ascending). Auto-assigned on creation |
 | `is_active` | `boolean` | Defaults to `true`. Inactive categories are hidden |
 | `created_at` | `timestamp` | — |

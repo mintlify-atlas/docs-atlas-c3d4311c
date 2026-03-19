@@ -66,10 +66,16 @@ Top-level groupings for service blocks displayed in the builder sidebar.
 | `id` | `bigint unsigned` | Primary key |
 | `name` | `varchar(255)` | Display name |
 | `description` | `text` | Nullable |
+| `icon` | `varchar(255)` | Nullable. Icon identifier for the category |
+| `color` | `varchar(255)` | Nullable. Colour used in the UI for this category |
 | `is_active` | `tinyint(1)` | Default `1`. Hidden from builder when `0` |
 | `order` | `int` | Default `0`. Ascending sort position |
 | `created_at` | `timestamp` | — |
 | `updated_at` | `timestamp` | — |
+
+<Note>
+  The `icon` and `color` columns are defined in the `QuoteBlockCategory` model's `$fillable` array and are returned by `QuoteApiController::getBlocks()`, but they are not present in the initial migration. Add them with a follow-up migration if needed.
+</Note>
 
 ### `quote_blocks`
 
@@ -138,13 +144,13 @@ draft ──► sent ──► accepted
                └──► expired
 ```
 
-| Status | Meaning |
-|---|---|
-| `draft` | Saved by the public builder but not yet submitted |
-| `sent` | Submitted by the client; PDF generated and stored |
-| `accepted` | Admin marked as accepted |
-| `rejected` | Admin marked as rejected |
-| `expired` | Quote past its validity period |
+| Status | Set by | Meaning |
+|---|---|---|
+| `draft` | Client (`save-draft`) | Saved but not yet submitted; no PDF generated |
+| `sent` | Client (`submit`) | Submitted; `sent_at` recorded; PDF stored |
+| `accepted` | Admin (`PATCH status`) | DMI accepted the quote |
+| `rejected` | Admin (`PATCH status`) | DMI declined the quote |
+| `expired` | Admin (`PATCH status`) | Quote validity window has passed |
 
 ### `quote_items`
 
@@ -154,7 +160,7 @@ One row per service block added to a quote. A quote has one or more items.
 |---|---|---|
 | `id` | `bigint unsigned` | Primary key |
 | `quote_id` | `bigint unsigned` | FK → `quotes.id` (cascade delete) |
-| `quote_block_id` | `bigint unsigned` | FK → `quote_blocks.id` (cascade delete) |
+| `quote_block_id` | `bigint unsigned` | FK → `quote_blocks.id` (cascade delete). Not nullable per migration |
 | `name` | `varchar(255)` | Snapshot of the block name at submission time |
 | `description` | `text` | Nullable. Snapshot of block description |
 | `type` | `varchar(255)` | Block type string (e.g. `generic`) |
@@ -180,11 +186,15 @@ Records each admin reply (meeting confirmation) sent for a quote.
 |---|---|---|
 | `id` | `bigint unsigned` | Primary key |
 | `quote_id` | `bigint unsigned` | FK → `quotes.id` (cascade delete) |
-| `message` | `text` | Nullable. Formatted meeting confirmation text |
+| `message` | `text` | Nullable. Formatted meeting confirmation text (e.g. `"Cita Virtual en GoogleMeet: 20/03/2026 14:30"`) |
 | `sent_to_email` | `varchar(255)` | Nullable. Email address the reply was sent to |
 | `sent_at` | `timestamp` | The scheduled meeting datetime |
 | `created_at` | `timestamp` | — |
 | `updated_at` | `timestamp` | — |
+
+<Note>
+  Only `quote_id` and `sent_at` are in the `QuoteReply` model's `$fillable`. The `message` and `sent_to_email` columns exist in the database but must be set via `fill()` or direct assignment.
+</Note>
 
 ---
 

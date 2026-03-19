@@ -40,16 +40,16 @@ Requires authentication via Laravel Sanctum. Rate limited to **30 requests per m
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/api/quotes/statistics` | Aggregate quote statistics |
-| `GET` | `/api/quotes/recent` | Recent quotes with items |
-| `POST` | `/api/quotes/{id}/duplicate` | Duplicate an existing quote |
-| `GET` | `/api/quotes/export` | Export quotes (pending implementation) |
-| `GET` | `/api/admin/quote-blocks` | List all quote blocks (admin) |
-| `POST` | `/api/admin/quote-blocks` | Create a quote block (admin) |
-| `GET` | `/api/admin/quote-blocks/{id}` | Get a single quote block (admin) |
-| `PUT` | `/api/admin/quote-blocks/{id}` | Update a quote block (admin) |
-| `DELETE` | `/api/admin/quote-blocks/{id}` | Delete a quote block (admin) |
-| `POST` | `/api/admin/quote-blocks/reorder` | Reorder quote blocks (admin) |
+| `GET` | `/api/v1/quotes/statistics` | Aggregate quote statistics |
+| `GET` | `/api/v1/quotes/recent` | Recent quotes with items |
+| `POST` | `/api/v1/quotes/{id}/duplicate` | Duplicate an existing quote |
+| `GET` | `/api/v1/quotes/export` | Export quotes to CSV |
+| `GET` | `/api/v1/admin/quote-blocks` | List all quote blocks (admin) |
+| `POST` | `/api/v1/admin/quote-blocks` | Create a quote block (admin) |
+| `GET` | `/api/v1/admin/quote-blocks/{id}` | Get a single quote block (admin) |
+| `PUT` | `/api/v1/admin/quote-blocks/{id}` | Update a quote block (admin) |
+| `DELETE` | `/api/v1/admin/quote-blocks/{id}` | Delete a quote block (admin) |
+| `POST` | `/api/v1/admin/quote-blocks/reorder` | Reorder quote blocks (admin) |
 
 ---
 
@@ -62,7 +62,7 @@ The protected API uses [Laravel Sanctum](https://laravel.com/docs/sanctum) and s
 Include a Sanctum personal access token in the `Authorization` header:
 
 ```bash
-curl https://your-domain.com/api/quotes/statistics \
+curl https://your-domain.com/api/v1/quotes/statistics \
   --header "Authorization: Bearer YOUR_TOKEN"
 ```
 

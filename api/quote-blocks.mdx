@@ -191,23 +191,94 @@ Returns a JSON array of `QuoteBlock` model objects. Each object contains the ful
 
 ## POST /api/quote-blocks/calculate
 
-Calculates the price for a given block configuration.
-
-<Warning>
-  This route is registered in `routes/api.php` but the handler implementation (`calculateBlockPrice`) should be verified in the controller before use in production integrations. Confirm the expected request shape with your backend team.
-</Warning>
+Calculates the price for a specific block given its quantity and type-specific parameters. The pricing logic varies by block `type` and uses the block's `formula` field when present; otherwise it applies type-specific rules.
 
 ### Request body
 
-<ParamField body="block" type="object" required>
-  The block configuration to price.
+<ParamField body="block_id" type="integer" required>
+  The ID of the `QuoteBlock` to price. Must exist in the `quote_blocks` table.
 </ParamField>
 
-### Request
+<ParamField body="quantity" type="integer" default="1">
+  Number of units. Minimum `1`.
+</ParamField>
 
-```bash
+<ParamField body="parameters" type="object">
+  Type-specific parameters used by the pricing formula. Contents vary by block type:
+
+  <Expandable title="Parameters by block type">
+    **`course`** blocks:
+    - `participants` (integer) — number of attendees; minimum 10
+    - `modality` (string) — `"online"` or `"onsite"`
+
+    **`software_module`** blocks:
+    - `complexity` (string) — `"low"`, `"medium"`, or `"high"`
+    - `estimatedHours` (integer) — minimum 1
+    - `requiresIntegration` (boolean) — adds integration hours from the block config
+
+    **`audit`** blocks:
+    - `scope` (string) — `"basic"`, `"standard"`, or `"comprehensive"`
+    - `systems` (integer) — number of systems; minimum 1
+
+    **`generic`** and other types: no additional parameters required; price = `base_price × quantity`.
+  </Expandable>
+</ParamField>
+
+### Response
+
+<ResponseField name="success" type="boolean" required>
+  `true` on success.
+</ResponseField>
+
+<ResponseField name="price" type="number">
+  Calculated total price as a float.
+</ResponseField>
+
+<ResponseField name="formatted_price" type="string">
+  Price formatted as a string: `"$1,234.56 MXN"`.
+</ResponseField>
+
+<ResponseField name="unit_price" type="number">
+  Price per unit (`price / quantity`).
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Confirmation: `"Precio calculado exitosamente"`.
+</ResponseField>
+
+### Examples
+
+```bash cURL
 curl --request POST \
   https://your-domain.com/api/quote-blocks/calculate \
   --header "Content-Type: application/json" \
-  --data '{"block": {}}'
+  --data '{
+    "block_id": 5,
+    "quantity": 2,
+    "parameters": {
+      "complexity": "high",
+      "estimatedHours": 80,
+      "requiresIntegration": true
+    }
+  }'
+```
+
+```json 200 — success
+{
+  "success": true,
+  "price": 95000.00,
+  "formatted_price": "$95,000.00 MXN",
+  "unit_price": 47500.00,
+  "message": "Precio calculado exitosamente"
+}
+```
+
+```json 422 — validation error
+{
+  "success": false,
+  "errors": {
+    "block_id": ["The block id field is required."],
+    "quantity": ["The quantity field must be at least 1."]
+  }
+}
 ```

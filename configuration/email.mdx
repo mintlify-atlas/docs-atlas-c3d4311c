@@ -3,9 +3,28 @@ title: "Email configuration"
 description: "Configure outgoing mail and understand how ElCoco sends quote reply emails with PDF attachments."
 ---
 
-ElCoco uses Laravel's mail system to send a single transactional email: the admin reply that delivers a meeting confirmation and the PDF quotation to the client.
+ElCoco uses Laravel's mail system to send three transactional emails across two flows: quote submission and admin reply.
 
-## How the email flow works
+## Email flows
+
+### Flow 1: Quote submission
+
+When a client submits a quote via `POST /api/quotes/submit`, two emails are sent by `QuoteApiController::submitQuote()`:
+
+<Steps>
+  <Step title="Client confirmation (QuoteReceived)">
+    `QuoteReceived` is sent to `quote->client_email` with the subject `"Cotización recibida - {reference}"` and the generated PDF attached.
+  </Step>
+  <Step title="Admin notification (QuoteAdminNotification)">
+    `QuoteAdminNotification` is sent to `config('mail.admin_email')` with the subject `"📋 Nueva cotización recibida: {reference}"` and a Markdown summary of the quote.
+  </Step>
+</Steps>
+
+<Note>
+  The admin notification recipient is read from `config('mail.admin_email')`. Set this key in `config/mail.php` or via an environment variable to ensure the DMI team receives submission alerts.
+</Note>
+
+### Flow 2: Admin reply (meeting scheduling)
 
 <Steps>
   <Step title="Admin schedules a meeting">
@@ -50,6 +69,47 @@ Cita Virtual en GoogleMeet: 20/03/2026 14:30
 ```
 
 This string is passed to `QuoteReplyMail` and rendered in the email view at `resources/views/emails/quote-reply.blade.php`.
+
+## Mailables reference
+
+### `QuoteReceived`
+
+`App\Mail\QuoteReceived` is sent to the client immediately after they submit a quote. It uses a Markdown template and attaches the generated PDF.
+
+```php
+// Subject: "Cotización recibida - {reference}"
+// Template: emails.quote.received (Markdown)
+// To: quote->client_email
+// Attachment: public/{pdf_path} → "cotizacion.pdf"
+```
+
+| Property | Value |
+|---|---|
+| Subject | `Cotización recibida - {reference}` |
+| To | `quote->client_email` |
+| View | `emails.quote.received` (Markdown) |
+| Attachment | `cotizacion.pdf` (from `storage/app/public/{pdf_path}`) |
+
+### `QuoteAdminNotification`
+
+`App\Mail\QuoteAdminNotification` is sent to the DMI team when a new quote arrives. It uses a Markdown template and includes quote summary data.
+
+```php
+// Subject: "📋 Nueva cotización recibida: {reference}"
+// Template: emails.quote.admin-notification (Markdown)
+// To: config('mail.admin_email')
+```
+
+| Property | Value |
+|---|---|
+| Subject | `📋 Nueva cotización recibida: {reference}` |
+| To | `config('mail.admin_email')` |
+| View | `emails.quote.admin-notification` (Markdown) |
+| Variables | `$quote`, `$blocks`, `$totalHours`, `$totalCost` |
+
+<Warning>
+  `MAIL_ADMIN_EMAIL` is not defined in `.env.example`. You must add `admin_email` to `config/mail.php` and set a corresponding environment variable, or hardcode the value, before submission emails reach the DMI team.
+</Warning>
 
 ## The `QuoteReplyMail` mailable
 
